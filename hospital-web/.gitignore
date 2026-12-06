@@ -1,4 +1,14 @@
+# Python
 venv/
-.env
+.venv/
 __pycache__/
 *.pyc
+
+# Secrets & local data
+.env
+demo.db
+*.db
+instance/
+
+# Scratch output (screenshots, test databases)
+.tmp/

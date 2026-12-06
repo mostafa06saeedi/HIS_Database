@@ -34,6 +34,15 @@ from app.models.iot import (
     AlertThreshold,
     Alert,
 )
+from app.models.phase2 import (
+    TreatmentOutcome,
+    FollowUp,
+    OperatingRoom,
+    SurgeryRecord,
+    PatientAllergy,
+    PrescriptionSafetyAlert,
+    DailyDepartmentStats,
+)
 
 __all__ = [
     "Department", "Employee", "Doctor", "Surgeon", "Nurse", "AdminStaff",
@@ -46,4 +55,7 @@ __all__ = [
     "PaymentMethod", "Invoice", "InvoiceItem", "Payment",
     "UserAccount",
     "IoTDevice", "DeviceTransfer", "Log", "AlertThreshold", "Alert",
+    # Phase 2
+    "TreatmentOutcome", "FollowUp", "OperatingRoom", "SurgeryRecord",
+    "PatientAllergy", "PrescriptionSafetyAlert", "DailyDepartmentStats",
 ]

@@ -1,0 +1,51 @@
+{% extends "shared/base.html" %}
+{% import "shared/macros.html" as ui %}
+{% block title %}Account{% endblock %}
+
+{% block content %}
+{{ ui.page_header("Account", "Your <span class='grad'>account</span>", "Signed-in identity, role and password — the same <code>UserAccount</code> row <code>sp_Login</code> checks.") }}
+
+<div class="grid grid-side">
+  <div class="card card-pad reveal">
+    <div class="row" style="gap:16px">
+      {{ ui.avatar(current_user.display_name, "lg") }}
+      <div>
+        <div class="strong" style="font-size:18px">{{ current_user.display_name }}</div>
+        <div class="dim small">@{{ current_user.username }}</div>
+        <div class="mt-1">{{ ui.pill(current_user.role, current_user.role) }}</div>
+      </div>
+    </div>
+    <div class="divider"></div>
+    {% if account %}
+    <div class="kv-grid">
+      <div><div class="kv-label">Created</div><div class="kv-value mono">{{ account.createdAt|dt }}</div></div>
+      <div><div class="kv-label">Last sign-in</div><div class="kv-value mono">{{ account.lastLoginAt|dt }}</div></div>
+      <div><div class="kv-label">Status</div><div class="kv-value">{{ ui.pill('Active' if account.isActive else 'Inactive') }}</div></div>
+      {% if account.employee %}<div><div class="kv-label">Employee</div><div class="kv-value"><a href="{{ url_for('staff.detail', employee_id=account.employeeID) }}">#{{ account.employeeID }}</a></div></div>{% endif %}
+      {% if account.patient %}<div><div class="kv-label">Patient ID</div><div class="kv-value mono">{{ account.patientID }}</div></div>{% endif %}
+    </div>
+    {% else %}
+    <div class="banner t-warn">{{ ui.icon("info") }}<div>Developer mode (<code>LOGIN_DISABLED=1</code>) — there is no account behind this session.</div></div>
+    {% endif %}
+  </div>
+
+  <div class="card reveal">
+    <div class="card-head"><h3 class="card-title">{{ ui.icon("key") }} Change password</h3></div>
+    <div class="card-body">
+      {% if account %}
+      <form method="post">
+        {{ form.hidden_tag() }}
+        {{ ui.field(form.current_password) }}
+        <div class="form-grid">
+          {{ ui.field(form.new_password, help="At least 6 characters. A fresh salt is generated, like sp_ChangePassword.") }}
+          {{ ui.field(form.confirm) }}
+        </div>
+        <div class="form-actions"><button class="btn" type="submit">{{ ui.icon("check") }} Update password</button></div>
+      </form>
+      {% else %}
+      {{ ui.empty("Nothing to change", "Sign in with a real account to manage a password.", "lock") }}
+      {% endif %}
+    </div>
+  </div>
+</div>
+{% endblock %}

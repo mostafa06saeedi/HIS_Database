@@ -1,0 +1,22 @@
+{% extends "shared/base.html" %}
+{% import "shared/macros.html" as ui %}
+{% block title %}New prescription{% endblock %}
+
+{% block content %}
+{{ ui.page_header("Module 6 · Pharmacy", "New <span class='grad'>prescription</span>", "sp_IssuePrescription — opens a Pending prescription tied to an appointment or admission. Drugs are added on the next screen, each one checked for interactions and allergies.") }}
+
+<div class="card form-card reveal">
+  <div class="card-body">
+    <form method="post" novalidate>
+      {{ form.hidden_tag() }}
+      {{ ui.field(form.patientID, help="Choosing a patient loads their encounters.", attrs={"data-refresh": "1"}) }}
+      {{ ui.field(form.encounter) }}
+      {{ ui.field(form.employeeID) }}
+      <div class="form-actions">
+        <a class="btn btn-ghost" href="{{ url_for('pharmacy.index') }}">Cancel</a>
+        <button class="btn" type="submit">{{ ui.icon("arrow-right") }} Continue to drugs</button>
+      </div>
+    </form>
+  </div>
+</div>
+{% endblock %}

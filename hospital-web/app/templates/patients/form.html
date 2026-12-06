@@ -1,60 +1,33 @@
 {% extends "shared/base.html" %}
+{% import "shared/macros.html" as ui %}
 {% block title %}{{ 'Edit patient' if patient else 'Register patient' }}{% endblock %}
 
 {% block content %}
-<div class="page-head">
-  <div>
-    <p class="eyebrow">Module 1 · Patient Management</p>
-    <h1>{{ 'Edit patient' if patient else 'Register new patient' }}</h1>
+{% set page_title %}{% if patient %}Edit <span class="grad">{{ patient.name }}</span>{% else %}Register <span class="grad">new patient</span>{% endif %}{% endset %}
+{{ ui.page_header("Module 1 · Patient Management", page_title, "National ID is the primary key and can't be changed later. Gender follows CK_patient_gender (Male / Female).") }}
+
+<div class="card form-card reveal">
+  <div class="card-body">
+    <form method="post" novalidate>
+      {{ form.hidden_tag() }}
+      <p class="section-title">Identity</p>
+      <div class="form-grid">
+        {{ ui.field(form.nationalID, attrs={"readonly": patient is not none, "placeholder": "e.g. 242-23-9935", "autofocus": patient is none}) }}
+        {{ ui.field(form.name, attrs={"placeholder": "Full name"}) }}
+        {{ ui.field(form.datebirth) }}
+        {{ ui.field(form.gender) }}
+      </div>
+      <p class="section-title mt-1">Contact &amp; coverage</p>
+      <div class="form-grid">
+        {{ ui.field(form.phone, attrs={"placeholder": "555-000-0000"}) }}
+        {{ ui.field(form.insuranceID) }}
+        {{ ui.field(form.address, "full", attrs={"placeholder": "Street, city"}) }}
+      </div>
+      <div class="form-actions">
+        <a class="btn btn-ghost" href="{{ url_for('patients.detail', national_id=patient.nationalID) if patient else url_for('patients.index') }}">Cancel</a>
+        <button class="btn" type="submit">{{ ui.icon("check") }} {{ 'Save changes' if patient else 'Register patient' }}</button>
+      </div>
+    </form>
   </div>
-</div>
-
-<div class="panel form-panel">
-  <form method="post">
-    {{ form.hidden_tag() }}
-
-    <div class="field">
-      <label for="nationalID">{{ form.nationalID.label.text }}</label>
-      {{ form.nationalID(id="nationalID", readonly=patient is not none) }}
-      {% for e in form.nationalID.errors %}<div class="field-error">{{ e }}</div>{% endfor %}
-    </div>
-
-    <div class="field">
-      <label for="name">{{ form.name.label.text }}</label>
-      {{ form.name(id="name") }}
-      {% for e in form.name.errors %}<div class="field-error">{{ e }}</div>{% endfor %}
-    </div>
-
-    <div class="field-row">
-      <div class="field">
-        <label for="datebirth">{{ form.datebirth.label.text }}</label>
-        {{ form.datebirth(id="datebirth") }}
-      </div>
-      <div class="field">
-        <label for="gender">{{ form.gender.label.text }}</label>
-        {{ form.gender(id="gender") }}
-      </div>
-    </div>
-
-    <div class="field">
-      <label for="phone">{{ form.phone.label.text }}</label>
-      {{ form.phone(id="phone") }}
-    </div>
-
-    <div class="field">
-      <label for="address">{{ form.address.label.text }}</label>
-      {{ form.address(id="address") }}
-    </div>
-
-    <div class="field">
-      <label for="insuranceID">{{ form.insuranceID.label.text }}</label>
-      {{ form.insuranceID(id="insuranceID") }}
-    </div>
-
-    <div class="btn-row">
-      {{ form.submit(class="btn") }}
-      <a href="{{ url_for('patients.index') }}" class="btn btn-ghost">Cancel</a>
-    </div>
-  </form>
 </div>
 {% endblock %}

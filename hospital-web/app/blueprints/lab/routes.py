@@ -1,60 +1,147 @@
-from datetime import date
+"""Module 5 — Lab & Imaging: requests -> results -> critical alerts."""
+from flask import flash, g, redirect, render_template, request, url_for
+from flask_wtf import FlaskForm
+from wtforms import SelectField, StringField
+from wtforms.validators import DataRequired, Length, Optional
 
-from flask import render_template, redirect, url_for, flash, request
-
+from app.blueprints.common import (
+    doctor_choices,
+    employee_choices,
+    encounter_choices,
+    flash_form_errors,
+    page_arg,
+    page_size,
+    patient_choices,
+    redirect_back,
+    reference_choices,
+    split_encounter,
+)
 from app.blueprints.lab import bp
 from app.extensions import db
-from app.models import LabImagingRequest, LabAlert
+from app.models import Admission, Appointment, LabAlert, LabImagingRequest, Patient
+from app.services import ops
 
 
-def _patient_for_request(req):
-    if req.appointment and req.appointment.patient:
-        return req.appointment.patient.name
-    if req.admission and req.admission.patient:
-        return req.admission.patient.name
-    return "—"
+class LabRequestForm(FlaskForm):
+    patientID = SelectField("Patient", validators=[DataRequired()])
+    encounter = SelectField("Encounter", validators=[DataRequired()], validate_choice=False)
+    employeeID = SelectField("Requesting doctor", coerce=int, validators=[DataRequired()])
+    type = SelectField("Type", choices=[("Lab", "Lab test"), ("Imaging", "Imaging")], validators=[DataRequired()])
+
+
+class LabResultForm(FlaskForm):
+    reference = SelectField("Test / reference range", coerce=int, validators=[Optional()])
+    value = StringField("Result value", validators=[DataRequired(), Length(max=255)])
+    reportedBy = SelectField("Reported by", coerce=int, validators=[Optional()])
+    description = StringField("Notes", validators=[Optional(), Length(max=255)])
 
 
 @bp.route("/")
 def index():
-    requests = LabImagingRequest.query.order_by(
-        LabImagingRequest.date.desc()
-    ).all()
-    columns = [
-        ("id", "ID"),
-        ("type", "Type"),
-        ("patient", "Patient"),
-        ("employee", "Requested by"),
-        ("date", "Date"),
-        ("status", "Status"),
-        ("alert_severity", "Alert severity"),
-    ]
-    rows = []
-    for r in requests:
-        latest_result = r.results[-1] if r.results else None
-        latest_alert = None
-        if latest_result and latest_result.alerts:
-            latest_alert = latest_result.alerts[-1]
-        rows.append(
-            {
-                "id": r.id,
-                "_mono_id": True,
-                "type": r.type or "—",
-                "patient": _patient_for_request(r),
-                "employee": r.employee.name if r.employee else "—",
-                "date": r.date or "—",
-                "status": r.status or "—",  # Requested | InProgress | Completed
-                "alert_severity": latest_alert.severity if latest_alert else "—",
-            }
-        )
-    open_alert_count = LabAlert.query.filter(LabAlert.status != "Resolved").count()
-
+    status = request.args.get("status", "")
+    kind = request.args.get("type", "")
+    query = LabImagingRequest.query
+    if status:
+        query = query.filter(LabImagingRequest.status == status)
+    if kind:
+        query = query.filter(LabImagingRequest.type == kind)
+    pagination = query.order_by(LabImagingRequest.date.desc(), LabImagingRequest.id.desc()).paginate(
+        page=page_arg(), per_page=page_size(), error_out=False
+    )
+    counts = dict(
+        db.session.query(LabImagingRequest.status, db.func.count(LabImagingRequest.id))
+        .group_by(LabImagingRequest.status)
+        .all()
+    )
     return render_template(
         "lab/index.html",
-        columns=columns,
-        rows=rows,
-        open_alert_count=open_alert_count,
+        pagination=pagination,
+        requests=pagination.items,
+        status=status,
+        kind=kind,
+        counts=counts,
+        open_alert_count=LabAlert.query.filter(LabAlert.status != "Resolved").count(),
     )
+
+
+@bp.route("/new", methods=["GET", "POST"])
+def create():
+    form = LabRequestForm()
+    form.patientID.choices = patient_choices(blank="— select patient —")
+    form.employeeID.choices = doctor_choices()
+    patient_id = request.values.get("patientID") or request.args.get("patient")
+    form.encounter.choices = encounter_choices(patient_id) if patient_id else [("", "— pick a patient first —")]
+    if request.method == "GET":
+        if patient_id:
+            form.patientID.data = patient_id
+        if g.user and g.user.role == "Doctor" and g.user.employee_id:
+            form.employeeID.data = g.user.employee_id
+
+    if request.method == "POST" and request.form.get("refresh"):
+        return render_template("lab/form.html", form=form)
+
+    if form.validate_on_submit():
+        appointment_id, admission_id = split_encounter(form.encounter.data)
+        try:
+            lab_request = ops.request_lab(form.employeeID.data, form.type.data, appointment_id, admission_id)
+        except ops.OperationError as exc:
+            flash(str(exc), "error")
+        else:
+            flash(f"{lab_request.type} request #{lab_request.id} sent to the lab.", "success")
+            return redirect(url_for("lab.detail", request_id=lab_request.id))
+    return render_template("lab/form.html", form=form)
+
+
+@bp.route("/requests/<int:request_id>")
+def detail(request_id):
+    lab_request = db.get_or_404(LabImagingRequest, request_id)
+    form = LabResultForm()
+    form.reference.choices = reference_choices(blank="— qualitative / not listed —")
+    form.reportedBy.choices = employee_choices(blank="— select —")
+    if g.user and g.user.employee_id:
+        form.reportedBy.data = g.user.employee_id
+    return render_template("lab/detail.html", lab_request=lab_request, form=form)
+
+
+@bp.route("/requests/<int:request_id>/start", methods=["POST"])
+def start(request_id):
+    lab_request = db.get_or_404(LabImagingRequest, request_id)
+    try:
+        ops.start_lab_processing(lab_request)
+    except ops.OperationError as exc:
+        flash(str(exc), "error")
+    else:
+        flash(f"Request #{lab_request.id} is now in progress.", "success")
+    return redirect_back("lab.detail", request_id=request_id)
+
+
+@bp.route("/requests/<int:request_id>/result", methods=["POST"])
+def record_result(request_id):
+    """sp_RecordLabResult — trg_labresult_critical_alert raises the alert."""
+    lab_request = db.get_or_404(LabImagingRequest, request_id)
+    form = LabResultForm()
+    form.reference.choices = reference_choices(blank="—")
+    form.reportedBy.choices = employee_choices(blank="—")
+    if form.validate_on_submit():
+        try:
+            result, alert = ops.record_lab_result(
+                lab_request,
+                form.reportedBy.data or None,
+                form.reference.data or None,
+                form.value.data.strip(),
+                form.description.data,
+            )
+        except ops.OperationError as exc:
+            flash(str(exc), "error")
+        else:
+            if alert is not None:
+                doctor = alert.doctor.employee.name if alert.doctor and alert.doctor.employee else "the care team"
+                flash(f"Critical result — alert #{alert.id} routed to {doctor}.", "warning")
+            else:
+                flash("Result recorded — within reference range.", "success")
+    else:
+        flash_form_errors(form)
+    return redirect(url_for("lab.detail", request_id=request_id))
 
 
 @bp.route("/alerts")
@@ -63,17 +150,25 @@ def alerts():
     query = LabAlert.query
     if status_filter == "open":
         query = query.filter(LabAlert.status != "Resolved")
-    alert_rows = query.order_by(LabAlert.createdAt.desc()).all()
-    return render_template(
-        "lab/alerts.html", alerts=alert_rows, status_filter=status_filter
-    )
+    alert_rows = query.order_by(LabAlert.createdAt.desc(), LabAlert.id.desc()).all()
+    return render_template("lab/alerts.html", alerts=alert_rows, status_filter=status_filter)
+
+
+@bp.route("/alerts/<int:alert_id>/acknowledge", methods=["POST"])
+def acknowledge_alert(alert_id):
+    alert = db.get_or_404(LabAlert, alert_id)
+    try:
+        ops.acknowledge_lab_alert(alert)
+    except ops.OperationError as exc:
+        flash(str(exc), "error")
+    else:
+        flash(f"Lab alert #{alert.id} confirmed.", "success")
+    return redirect_back("lab.alerts")
 
 
 @bp.route("/alerts/<int:alert_id>/resolve", methods=["POST"])
 def resolve_alert(alert_id):
-    alert = LabAlert.query.get_or_404(alert_id)
-    alert.status = "Resolved"
-    alert.resolvedAt = date.today()
-    db.session.commit()
+    alert = db.get_or_404(LabAlert, alert_id)
+    ops.resolve_lab_alert(alert)
     flash(f"Lab alert #{alert.id} marked resolved.", "success")
-    return redirect(url_for("lab.alerts", status=request.args.get("status", "open")))
+    return redirect_back("lab.alerts")

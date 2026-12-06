@@ -1,45 +1,61 @@
 {% extends "shared/base.html" %}
-{% block title %}IoT Devices{% endblock %}
+{% import "shared/macros.html" as ui %}
+{% block title %}IoT devices{% endblock %}
 
 {% block content %}
-<div class="page-head">
-  <div>
-    <p class="eyebrow">Module 9 · IoT & Smart Alerts</p>
-    <h1>Devices</h1>
-  </div>
+{% call ui.page_header("Module 9 · IoT & Smart Alerts", "Connected <span class='grad'>devices</span>", "Wristbands, monitors, pumps and sensors. devicetransfer tracks where each device is; every reading in logs is checked against AlertThreshold by trg_iotlog_alert.") %}
+  <a class="btn btn-ghost" href="{{ url_for('iot.alerts') }}">{{ ui.icon("bell") }} Vital alerts</a>
+  <a class="btn" href="{{ url_for('iot.new_device') }}">{{ ui.icon("plus") }} Register device</a>
+{% endcall %}
+
+<div class="grid grid-4 mb-3">
+  {{ ui.kpi("Devices", devices|length if not status and not kind else counts.values()|sum, "cpu", "cyan", "registered in iotdevice", count=counts.values()|sum) }}
+  {{ ui.kpi("Active", counts.get('Active', 0), "wifi", "good", "online & reporting", url_for('iot.devices', status='Active'), count=counts.get('Active', 0)) }}
+  {{ ui.kpi("Assigned", assigned, "link", "violet", "currently on a patient / bed", count=assigned) }}
+  {{ ui.kpi("Offline / repair", counts.get('Inactive', 0) + counts.get('UnderMaintenance', 0), "settings", "warn", "inactive or under maintenance", url_for('iot.devices', status='UnderMaintenance'), count=counts.get('Inactive', 0) + counts.get('UnderMaintenance', 0)) }}
 </div>
 
-<div class="panel">
-  {% if rows %}
-  <table class="data-table">
-    <thead>
-      <tr><th>ID</th><th>Type</th><th>MAC Address</th><th>Status</th><th>Current assignment</th><th>Installed</th></tr>
-    </thead>
-    <tbody>
-      {% for row in rows %}
-      <tr onclick="window.location='{{ url_for('iot.device_detail', device_id=row.device.id) }}'" style="cursor:pointer">
-        <td class="mono">#{{ row.device.id }}</td>
-        <td>{{ row.device.type or '—' }}</td>
-        <td class="mono">{{ row.device.macaddress or '—' }}</td>
-        <td>
-          <span class="tag {{ 'tag-resolved' if (row.device.status|lower == 'active') else ('tag-unreviewed' if (row.device.status|lower == 'inactive') else 'tag-acknowledged') }}">
-            {{ row.device.status or '—' }}
-          </span>
-        </td>
-        <td>
-          {% if row.assignment %}
-            {{ row.assignment.patient.name if row.assignment.patient else 'Bed ' + (row.assignment.bedID|string) }}
-          {% else %}
-            <span style="color:var(--text-dim)">unassigned</span>
-          {% endif %}
-        </td>
-        <td class="mono">{{ row.device.installationdate or '—' }}</td>
-      </tr>
-      {% endfor %}
-    </tbody>
-  </table>
-  {% else %}
-  <div class="empty-state"><p>No devices registered yet.</p></div>
-  {% endif %}
+<form class="toolbar reveal" method="get">
+  <div class="chips">
+    {{ ui.chip(url_for('iot.devices', type=kind), "Any status", not status) }}
+    {% for s in ['Active', 'Inactive', 'UnderMaintenance'] %}{{ ui.chip(url_for('iot.devices', status=s, type=kind), s|status_label, status == s, counts.get(s, 0)) }}{% endfor %}
+  </div>
+  <input type="hidden" name="status" value="{{ status }}">
+  <select name="type" class="select-inline" onchange="this.form.submit()">
+    <option value="">All device types</option>
+    {% for t in types %}<option {{ 'selected' if kind == t }}>{{ t }}</option>{% endfor %}
+  </select>
+  <span class="grow"></span>
+  {{ ui.table_tools("device-table", "iot-devices") }}
+</form>
+
+<div class="card card-flush reveal">
+  <div class="card-body">
+    {% if devices %}
+    <div class="table-wrap">
+      <table class="table" id="device-table" data-enhance>
+        <thead><tr><th data-sort>#</th><th data-sort>Device</th><th data-sort>MAC</th><th data-sort>Status</th><th data-sort>Assigned to</th><th>Last reading</th><th data-sort>Installed</th></tr></thead>
+        <tbody>
+          {% for d in devices %}
+          {% set a = d.current_assignment %}
+          {% set last = latest.get(d.id) %}
+          <tr data-href="{{ url_for('iot.device_detail', device_id=d.id) }}">
+            <td class="mono">#{{ d.id }}</td>
+            <td><div class="row"><span class="feed-icon t-{{ d.status|tone }}">{{ ui.icon("cpu") }}</span><div class="cell-main">{{ d.type or '—' }}</div></div></td>
+            <td class="mono">{{ d.macaddress or '—' }}</td>
+            <td>{{ ui.pill(d.status) }}</td>
+            <td>{% if a %}{{ a.target_label }}<div class="cell-sub">since {{ a.assignedAt|d }}{{ ' · bed ' ~ a.bedID if a.bedID }}</div>{% else %}<span class="faint">unassigned</span>{% endif %}</td>
+            <td>{% if last %}<span class="strong">{{ ui.vital_label(last.type) }}</span> <code>{{ last.value|num }} {{ last.unit or '' }}</code><div class="cell-sub">{{ last.timestamp|ago }}</div>{% else %}<span class="faint">—</span>{% endif %}</td>
+            <td class="mono" data-value="{{ d.installationdate }}">{{ d.installationdate|d }}</td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    <div class="table-footer"><span>{{ devices|length }} device(s)</span></div>
+    {% else %}
+      {{ ui.empty("No devices", "Register the first device to start collecting readings.", "cpu") }}
+    {% endif %}
+  </div>
 </div>
 {% endblock %}

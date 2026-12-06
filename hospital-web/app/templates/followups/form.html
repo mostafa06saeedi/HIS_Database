@@ -1,0 +1,30 @@
+{% extends "shared/base.html" %}
+{% import "shared/macros.html" as ui %}
+{% block title %}Record follow-up{% endblock %}
+
+{% block content %}
+{{ ui.page_header("Phase 2 · §2 Patient Follow-up", "Record a <span class='grad'>follow-up</span>", "sp_AddFollowUp — when the treatment plan changes, a description of the change is required.") }}
+
+<div class="card form-card reveal">
+  <div class="card-body">
+    <form method="post" novalidate>
+      {{ form.hidden_tag() }}
+      <div class="form-grid">
+        {{ ui.field(form.patientID) }}
+        {{ ui.field(form.employeeID) }}
+        {{ ui.field(form.doctordiagnosisID, "full") }}
+        {{ ui.field(form.followUpDate) }}
+        {{ ui.field(form.nextFollowUpDate) }}
+        {{ ui.field(form.newSymptoms, "full") }}
+        {{ ui.field(form.progressStatus) }}
+      </div>
+      {{ ui.field(form.treatmentChanged) }}
+      {{ ui.field(form.changeDescription) }}
+      <div class="form-actions">
+        <a class="btn btn-ghost" href="{{ url_for('followups.index') }}">Cancel</a>
+        <button class="btn" type="submit">{{ ui.icon("check") }} Save follow-up</button>
+      </div>
+    </form>
+  </div>
+</div>
+{% endblock %}

@@ -1,0 +1,86 @@
+{% extends "shared/base.html" %}
+{% import "shared/macros.html" as ui %}
+{% block title %}Lab request #{{ lab_request.id }}{% endblock %}
+
+{% block content %}
+{% set patient = lab_request.patient %}
+{% call ui.page_header(lab_request.type ~ " request #" ~ lab_request.id, (patient.name|e) if patient else "Lab request", "Requested " ~ (lab_request.date|d) ~ " by " ~ ((lab_request.employee.name|e) if lab_request.employee else "—")) %}
+  {% if patient and current_user.can('patients') %}<a class="btn btn-ghost" href="{{ url_for('patients.detail', national_id=patient.nationalID, _anchor='labs') }}">{{ ui.icon("user") }} Patient record</a>{% endif %}
+  {% if lab_request.status == 'Requested' %}{{ ui.action(url_for('lab.start', request_id=lab_request.id), "Start processing", "play", "btn btn-soft") }}{% endif %}
+  {{ ui.pill(lab_request.status) }}
+{% endcall %}
+
+<div class="grid grid-main">
+  <div class="stack">
+    <div class="card card-pad reveal">
+      <div class="kv-grid">
+        <div><div class="kv-label">Patient</div><div class="kv-value">{{ patient.name if patient else '—' }}</div></div>
+        <div><div class="kv-label">Encounter</div><div class="kv-value">{{ ('Admission #' ~ lab_request.admissionID) if lab_request.admissionID else ('Appointment #' ~ lab_request.appointmentID) }}</div></div>
+        <div><div class="kv-label">Type</div><div class="kv-value">{{ lab_request.type }}</div></div>
+        <div><div class="kv-label">Requested by</div><div class="kv-value">{{ lab_request.employee.name if lab_request.employee else '—' }}</div></div>
+        <div><div class="kv-label">Date</div><div class="kv-value mono">{{ lab_request.date|d }}</div></div>
+        <div><div class="kv-label">Status</div><div class="kv-value">{{ ui.pill(lab_request.status) }}</div></div>
+      </div>
+    </div>
+
+    <div class="card reveal">
+      <div class="card-head"><div><h3 class="card-title">{{ ui.icon("flask") }} Results</h3><p class="card-sub">Compared against the isCritical reference range</p></div></div>
+      <div class="card-body">
+        {% if lab_request.results %}
+          {% for r in lab_request.results %}
+          {% set ref = r.reference_range %}
+          <div class="row wrap" style="gap:22px;align-items:center">
+            <div class="ring" style="--p: {{ 100 if r.flag in ['low', 'high'] else 62 }}; --c: var(--{{ 'critical' if r.flag in ['low', 'high'] else 'good' }})"><div><b>{{ r.value }}</b><small>{{ ref.unit if ref and ref.unit else '' }}</small></div></div>
+            <div class="grow">
+              <div class="strong" style="font-size:16px">{{ ref.type if ref else 'Result' }} {% if r.flag in ['low', 'high'] %}{{ ui.pill(r.flag, r.flag|upper ~ ' — critical', cls='pulse') }}{% elif r.flag == 'normal' %}{{ ui.pill('normal', 'Within range') }}{% endif %}</div>
+              <div class="dim small mt-1">Reference {{ ref.range_label if ref else '—' }} · reported {{ r.date|d }} by {{ r.reported_by.name if r.reported_by else '—' }}</div>
+              {% if r.description %}<div class="small mt-1">{{ r.description }}</div>{% endif %}
+              {% if ref and ref.referenceMin is not none and ref.referenceMax is not none and r.numeric_value is not none %}
+                {% set span = (ref.referenceMax - ref.referenceMin) or 1 %}
+                {% set low = ref.referenceMin - span * 0.5 %}{% set high = ref.referenceMax + span * 0.5 %}
+                {% set pos = ((r.numeric_value - low) / (high - low) * 100)|round(1) %}
+                <div style="position:relative;margin-top:14px;height:10px;border-radius:99px;background:linear-gradient(90deg, rgba(var(--critical-rgb),.45) 0 25%, rgba(var(--good-rgb),.45) 25% 75%, rgba(var(--critical-rgb),.45) 75% 100%)">
+                  <span style="position:absolute;top:-4px;left:calc({{ [0, [pos, 100]|min]|max }}% - 9px);width:18px;height:18px;border-radius:50%;background:var(--surface-solid);border:3px solid var(--{{ 'critical' if r.flag in ['low', 'high'] else 'good' }})"></span>
+                </div>
+                <div class="row-between xs faint mt-1"><span>{{ ref.referenceMin|num }}</span><span>normal range</span><span>{{ ref.referenceMax|num }}</span></div>
+              {% endif %}
+            </div>
+          </div>
+          {% for alert in r.alerts %}
+          <div class="banner t-{{ 'good' if alert.status == 'Resolved' else 'critical' }} mt-2">{{ ui.icon("bell") }}
+            <div><b>Lab alert #{{ alert.id }}</b> · {{ alert.severity }} · routed to {{ alert.doctor.employee.name if alert.doctor and alert.doctor.employee else 'no doctor' }} · {{ alert.status|status_label }}
+              {% if alert.status != 'Resolved' %}<div class="btn-row mt-1">
+                {% if alert.status == 'Unreviewed' %}{{ ui.action(url_for('lab.acknowledge_alert', alert_id=alert.id), "Confirm", "user-check", "btn btn-soft warn btn-xs") }}{% endif %}
+                {{ ui.action(url_for('lab.resolve_alert', alert_id=alert.id), "Resolve", "check", "btn btn-xs") }}
+              </div>{% endif %}
+            </div>
+          </div>
+          {% endfor %}
+          {% if not loop.last %}<div class="divider"></div>{% endif %}
+          {% endfor %}
+        {% else %}
+          {{ ui.empty("No result yet", "Enter the result on the right — an out-of-range value raises a critical alert.", "flask") }}
+        {% endif %}
+      </div>
+    </div>
+  </div>
+
+  <div class="card reveal">
+    <div class="card-head"><div><h3 class="card-title">{{ ui.icon("edit") }} Record result</h3><p class="card-sub">sp_RecordLabResult</p></div></div>
+    <div class="card-body">
+      {% if not lab_request.results %}
+      <form method="post" action="{{ url_for('lab.record_result', request_id=lab_request.id) }}" novalidate>
+        {{ form.hidden_tag() }}
+        {{ ui.field(form.reference) }}
+        {{ ui.field(form.value, attrs={"placeholder": "e.g. 13.4", "autofocus": true}) }}
+        {{ ui.field(form.reportedBy) }}
+        {{ ui.field(form.description, attrs={"placeholder": "Optional notes"}) }}
+        <button class="btn btn-block" type="submit">{{ ui.icon("check") }} Save result</button>
+      </form>
+      {% else %}
+      <div class="banner t-good">{{ ui.icon("check-circle") }}<div>Result recorded — the request is <b>Completed</b>.</div></div>
+      {% endif %}
+    </div>
+  </div>
+</div>
+{% endblock %}

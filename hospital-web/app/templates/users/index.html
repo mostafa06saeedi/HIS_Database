@@ -1,0 +1,52 @@
+{% extends "shared/base.html" %}
+{% import "shared/macros.html" as ui %}
+{% block title %}User accounts{% endblock %}
+
+{% block content %}
+{% call ui.page_header("Administration · security_login_system.sql", "User <span class='grad'>accounts</span>", "Logins stored in UserAccount with a per-user salt and SHA2-256 hash. Staff roles must match the employee's ISA subtype, exactly like sp_RegisterEmployeeLogin.") %}
+  <a class="btn" href="{{ url_for('users.create') }}">{{ ui.icon("user-plus") }} New account</a>
+{% endcall %}
+
+<form class="toolbar reveal" method="get">
+  <div class="chips">
+    {{ ui.chip(url_for('users.index', q=term), "All roles", not role, role_counts.values()|sum) }}
+    {% for r in roles %}{{ ui.chip(url_for('users.index', role=r, q=term), r, role == r, role_counts.get(r, 0)) }}{% endfor %}
+  </div>
+  <input type="hidden" name="role" value="{{ role }}">
+  <div class="search-box">{{ ui.icon("search", "i-sm") }}<input type="search" name="q" value="{{ term }}" placeholder="Username…"></div>
+</form>
+
+<div class="card card-flush reveal">
+  <div class="card-body">
+    {% if accounts %}
+    <div class="table-wrap">
+      <table class="table" data-enhance>
+        <thead><tr><th data-sort>Account</th><th data-sort>Role</th><th>Linked to</th><th data-sort>Created</th><th data-sort>Last sign-in</th><th data-sort>Status</th><th class="actions"></th></tr></thead>
+        <tbody>
+          {% for a in accounts %}
+          <tr>
+            <td>{{ ui.person(a.username, a.employee.name if a.employee else (a.patient.name if a.patient else '')) }}</td>
+            <td><span class="pill pill-{{ role_style.get(a.role, 'muted') }}">{{ a.role }}</span></td>
+            <td>{% if a.employee %}<a href="{{ url_for('staff.detail', employee_id=a.employeeID) }}">Employee #{{ a.employeeID }}</a>{% elif a.patient %}<a href="{{ url_for('patients.detail', national_id=a.patientID) }}" class="mono">{{ a.patientID }}</a>{% else %}—{% endif %}</td>
+            <td class="mono" data-value="{{ a.createdAt }}">{{ a.createdAt|d }}</td>
+            <td class="mono" data-value="{{ a.lastLoginAt or '' }}">{{ a.lastLoginAt|ago if a.lastLoginAt else 'never' }}</td>
+            <td>{{ ui.pill('Active' if a.isActive else 'Inactive') }}</td>
+            <td class="actions"><div class="btn-row" style="justify-content:flex-end">
+              <form method="post" action="{{ url_for('users.reset', account_id=a.id) }}" class="form-inline" data-confirm="Reset the password for {{ a.username }}?" data-confirm-label="Reset password">
+                {{ ui.csrf() }}<input type="password" name="password" placeholder="new password" minlength="6" required style="width:130px">
+                <button class="btn btn-ghost btn-xs" type="submit" title="Reset password">{{ ui.icon("key") }}</button>
+              </form>
+              {{ ui.action(url_for('users.toggle', account_id=a.id, role=role), 'Disable' if a.isActive else 'Enable', 'lock' if a.isActive else 'check', 'btn btn-soft btn-xs ' ~ ('critical' if a.isActive else 'good'), confirm=('Deactivate ' if a.isActive else 'Re-activate ') ~ a.username ~ '?') }}
+            </div></td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    <div class="table-footer"><span>{{ accounts|length }} account(s)</span></div>
+    {% else %}
+      {{ ui.empty("No accounts", "", "key") }}
+    {% endif %}
+  </div>
+</div>
+{% endblock %}

@@ -1,77 +1,99 @@
-from datetime import date
-
-from flask import render_template
+"""Command Center — the live hospital overview."""
+from flask import g, jsonify, redirect, render_template, url_for
 
 from app.blueprints.dashboard import bp
-from app.extensions import db
-from app.models import Bed, Department, Admission, Alert, Appointment, Log
+from app.services import analytics
 
 
 @bp.route("/")
 def index():
-    today = date.today()
+    if g.user is not None and g.user.is_patient:
+        return redirect(url_for("portal.index"))
 
-    all_beds = Bed.query.all()
-    bed_total = len(all_beds)
-    bed_free = sum(1 for b in all_beds if (b.status or "").lower() == "free")
-    bed_occupied = sum(1 for b in all_beds if (b.status or "").lower() == "occupied")
-    bed_reserved = sum(1 for b in all_beds if (b.status or "").lower() == "reserved")
+    kpis = analytics.kpis()
+    admissions = analytics.admissions_trend(30)
+    outlook = analytics.appointments_outlook(6, 7)
+    revenue = analytics.revenue_trend(14)
+    occupancy = analytics.department_occupancy()
 
-    active_alerts = (
-        Alert.query.filter(Alert.status != "Resolved")
-        .order_by(Alert.createdtime.desc())
-        .limit(8)
-        .all()
-    )
-    critical_alert_count = Alert.query.filter(
-        Alert.status != "Resolved", Alert.severity == "Critical"
-    ).count()
-
-    todays_admission_count = Admission.query.filter(
-        Admission.entrydate == today
-    ).count()
-    todays_appointment_count = Appointment.query.filter(
-        Appointment.date == today
-    ).count()
-
-    # Bed board: departments -> their beds -> current occupant (if any)
-    active_admissions_by_bed = {
-        a.bedID: a
-        for a in Admission.query.filter(Admission.exitdate.is_(None)).all()
-        if a.bedID is not None
+    charts = {
+        "admissions": {
+            "type": "line",
+            "labels": admissions["labels"],
+            "datasets": [
+                {"label": "Admissions", "data": admissions["admissions"], "tone": "cyan", "fill": True},
+                {"label": "Discharges", "data": admissions["discharges"], "tone": "violet", "fill": True},
+            ],
+        },
+        "occupancy": {
+            "type": "bar",
+            "stacked": True,
+            "horizontal": True,
+            "labels": [d["name"] for d in occupancy],
+            "datasets": [
+                {"label": "Occupied", "data": [d["Occupied"] for d in occupancy], "tone": "critical"},
+                {"label": "Reserved", "data": [d["Reserved"] for d in occupancy], "tone": "warn"},
+                {"label": "Free", "data": [d["Free"] for d in occupancy], "tone": "good"},
+            ],
+        },
+        "appointments": {
+            "type": "bar",
+            "stacked": True,
+            "labels": outlook["labels"],
+            "highlight": outlook["today_index"],
+            "datasets": [
+                {"label": "Completed", "data": outlook["series"].get("Completed", []), "tone": "good"},
+                {"label": "Scheduled", "data": outlook["series"].get("Scheduled", []), "tone": "cyan"},
+                {"label": "Rescheduled", "data": outlook["series"].get("Rescheduled", []), "tone": "violet"},
+                {"label": "Cancelled", "data": outlook["series"].get("Cancelled", []), "tone": "muted"},
+            ],
+        },
+        "alerts": {
+            "type": "doughnut",
+            "labels": ["Critical", "Moderate", "Normal", "Lab", "Rx safety"],
+            "datasets": [{
+                "label": "Open alerts",
+                "data": [
+                    kpis["alerts"]["iot_by_severity"]["Critical"],
+                    kpis["alerts"]["iot_by_severity"]["Moderate"],
+                    kpis["alerts"]["iot_by_severity"]["Normal"],
+                    kpis["alerts"]["lab"],
+                    kpis["alerts"]["safety"],
+                ],
+                "tones": ["critical", "warn", "good", "violet", "cyan"],
+            }],
+        },
+        "revenue": {
+            "type": "line",
+            "labels": revenue["labels"],
+            "datasets": [{"label": "Collected", "data": revenue["values"], "tone": "good", "fill": True}],
+        },
     }
-    departments = Department.query.order_by(Department.name).all()
-    board = []
-    for dept in departments:
-        dept_beds = [b for b in all_beds if b.departmentID == dept.id]
-        if not dept_beds:
-            continue
-        cells = []
-        for b in sorted(dept_beds, key=lambda x: x.id):
-            occupant = active_admissions_by_bed.get(b.id)
-            cells.append(
-                {
-                    "bed": b,
-                    "admission": occupant,
-                    "patient_name": occupant.patient.name
-                    if occupant and occupant.patient
-                    else None,
-                }
-            )
-        board.append({"department": dept, "cells": cells})
-
-    latest_logs = Log.query.order_by(Log.timestamp.desc()).limit(6).all()
 
     return render_template(
         "dashboard/index.html",
-        bed_total=bed_total,
-        bed_free=bed_free,
-        bed_occupied=bed_occupied,
-        bed_reserved=bed_reserved,
-        critical_alert_count=critical_alert_count,
-        todays_admission_count=todays_admission_count,
-        todays_appointment_count=todays_appointment_count,
-        active_alerts=active_alerts,
-        board=board,
-        latest_logs=latest_logs,
+        kpis=kpis,
+        charts=charts,
+        board=analytics.bed_board(),
+        occupancy=occupancy,
+        monitors=analytics.monitored_patients(4),
+        todays_appointments=analytics.todays_appointments(8),
+        surgeries=analytics.upcoming_surgeries(5),
+        activity=analytics.recent_activity(10),
+        feed=analytics.notification_feed(6),
+    )
+
+
+@bp.route("/api/live")
+def live():
+    """Lightweight polling endpoint for the dashboard's live counters."""
+    kpis = analytics.kpis()
+    return jsonify(
+        beds=kpis["beds"],
+        alerts=kpis["alerts"],
+        active_admissions=kpis["active_admissions"],
+        appointments_today=kpis["appointments_today"],
+        appointments_waiting=kpis["appointments_waiting"],
+        pending_prescriptions=kpis["pending_prescriptions"],
+        surgeries_live=kpis["surgeries_live"],
     )

@@ -1,171 +1,147 @@
+"""Module 2/3 — Admissions, transfers and the live bed board."""
 from datetime import date
 
-from sqlalchemy.exc import DBAPIError
-from flask import render_template, redirect, url_for, flash, request
+from flask import flash, redirect, render_template, request, url_for
 
 from app.blueprints.admissions import bp
-from app.blueprints.admissions.forms import AdmissionForm, DischargeForm
+from app.blueprints.admissions.forms import AdmissionForm, DischargeForm, TransferForm
+from app.blueprints.common import (
+    doctor_choices,
+    flash_form_errors,
+    free_bed_choices,
+    page_arg,
+    page_size,
+    patient_choices,
+)
 from app.extensions import db
-from app.models import Admission, Patient, Bed, Employee, Doctor, PatientTransfer
-
-
-def _patient_choices():
-    return [
-        (p.nationalID, f"{p.name} ({p.nationalID})")
-        for p in Patient.query.order_by(Patient.name).all()
-    ]
-
-
-def _free_bed_choices(include_bed=None):
-    # Real schema: CK_bed_status only allows 'Free' | 'Reserved' | 'Occupied'.
-    query = Bed.query.filter(Bed.status == "Free")
-    beds = query.all()
-    if include_bed and include_bed not in beds:
-        beds.append(include_bed)
-    return [
-        (b.id, f"{b.department.name if b.department else '—'} · Room {b.room} · Bed {b.id}")
-        for b in beds
-    ]
-
-
-def _doctor_choices():
-    doctors = (
-        Employee.query.join(Doctor, Doctor.employeeID == Employee.id)
-        .order_by(Employee.name)
-        .all()
-    )
-    return [(0, "— unassigned —")] + [(e.id, e.name) for e in doctors]
+from app.models import Admission, Bed, Department, Patient, PatientTransfer
+from app.services import analytics, ops
 
 
 @bp.route("/")
 def index():
-    show_all = request.args.get("all") == "1"
+    show = request.args.get("show", "active")
+    department_id = request.args.get("department", type=int)
+    term = request.args.get("q", "").strip()
+
     query = Admission.query
-    if not show_all:
+    if show == "active":
         query = query.filter(Admission.exitdate.is_(None))
-    admissions = query.order_by(Admission.entrydate.desc()).all()
+    elif show == "discharged":
+        query = query.filter(Admission.exitdate.isnot(None))
+    if department_id:
+        query = query.join(Bed, Admission.bedID == Bed.id).filter(Bed.departmentID == department_id)
+    if term:
+        query = query.join(Patient, Admission.patientID == Patient.nationalID).filter(
+            db.or_(Patient.name.ilike(f"%{term}%"), Patient.nationalID.ilike(f"%{term}%"))
+        )
+    pagination = query.order_by(Admission.entrydate.desc(), Admission.id.desc()).paginate(
+        page=page_arg(), per_page=page_size(), error_out=False
+    )
     return render_template(
-        "admissions/list.html", admissions=admissions, show_all=show_all
+        "admissions/list.html",
+        pagination=pagination,
+        admissions=pagination.items,
+        show=show,
+        department_id=department_id,
+        term=term,
+        departments=Department.query.order_by(Department.name).all(),
+        beds=analytics.bed_summary(),
+        active_count=Admission.query.filter(Admission.exitdate.is_(None)).count(),
+    )
+
+
+@bp.route("/beds")
+def beds():
+    return render_template(
+        "admissions/beds.html",
+        board=analytics.bed_board(),
+        beds=analytics.bed_summary(),
     )
 
 
 @bp.route("/new", methods=["GET", "POST"])
 def create():
     form = AdmissionForm()
-    form.patientID.choices = _patient_choices()
-    form.bedID.choices = _free_bed_choices()
-    form.employeeID.choices = _doctor_choices()
+    form.patientID.choices = patient_choices(blank="— select patient —")
+    form.bedID.choices = free_bed_choices()
+    form.employeeID.choices = doctor_choices(blank="— unassigned —")
+    if request.method == "GET":
+        form.entrydate.data = date.today()
+        if request.args.get("patient"):
+            form.patientID.data = request.args["patient"]
+        if request.args.get("bed", type=int):
+            form.bedID.data = request.args.get("bed", type=int)
 
     if not form.bedID.choices:
         flash("No free beds are available right now.", "error")
 
     if form.validate_on_submit():
-        bed = Bed.query.get(form.bedID.data)
-        admission = Admission(
-            patientID=form.patientID.data,
-            bedID=bed.id,
-            employeeID=form.employeeID.data or None,
-            entrydate=form.entrydate.data,
-            reason=form.reason.data,
-        )
-        # Set explicitly here so the SQLite fallback backend (no T-SQL
-        # triggers) behaves correctly too. On real SQL Server,
-        # trg_admission_bed_occupy (their 03_triggers.sql) sets the same
-        # value again — harmless — and is the one that actually REJECTS
-        # the insert (RAISERROR) if the bed turned out not to be free by
-        # the time the trigger runs, which the try/except below surfaces
-        # as a flash message instead of a raw 500 error.
-        bed.status = "Occupied"
-        db.session.add(admission)
         try:
-            db.session.commit()
-        except DBAPIError:
-            db.session.rollback()
-            flash(
-                "The database rejected this admission — the bed may no "
-                "longer be free. Please try again.",
-                "error",
+            admission = ops.admit_patient(
+                patient_id=form.patientID.data,
+                bed_id=form.bedID.data,
+                employee_id=form.employeeID.data or None,
+                entrydate=form.entrydate.data,
+                reason=form.reason.data,
             )
-            return render_template("admissions/form.html", form=form)
-        flash("Patient admitted.", "success")
-        return redirect(url_for("admissions.detail", admission_id=admission.id))
-
+        except ops.OperationError as exc:
+            flash(str(exc), "error")
+        else:
+            flash("Patient admitted — bed marked occupied.", "success")
+            return redirect(url_for("admissions.detail", admission_id=admission.id))
     return render_template("admissions/form.html", form=form)
 
 
 @bp.route("/<int:admission_id>")
 def detail(admission_id):
-    admission = Admission.query.get_or_404(admission_id)
+    admission = db.get_or_404(Admission, admission_id)
     discharge_form = DischargeForm()
+    discharge_form.exitdate.data = date.today()
+    transfer_form = TransferForm()
+    transfer_form.toBedID.choices = free_bed_choices()
     transfers = (
         PatientTransfer.query.filter_by(admissionID=admission.id)
-        .order_by(PatientTransfer.date.desc())
+        .order_by(PatientTransfer.date.desc(), PatientTransfer.id.desc())
         .all()
     )
-    free_beds = _free_bed_choices()
     return render_template(
         "admissions/detail.html",
         admission=admission,
         discharge_form=discharge_form,
+        transfer_form=transfer_form,
         transfers=transfers,
-        free_beds=free_beds,
     )
 
 
 @bp.route("/<int:admission_id>/discharge", methods=["POST"])
 def discharge(admission_id):
-    admission = Admission.query.get_or_404(admission_id)
+    admission = db.get_or_404(Admission, admission_id)
     form = DischargeForm()
-
     if form.validate_on_submit():
-        admission.exitdate = form.exitdate.data
-        # Same dual-backend reasoning as create(): needed for the SQLite
-        # fallback; redundant-but-harmless on real SQL Server where
-        # trg_admission_bed_free also fires.
-        if admission.bed:
-            admission.bed.status = "Free"
-        db.session.commit()
-        flash("Patient discharged.", "success")
+        try:
+            ops.discharge_patient(admission, form.exitdate.data)
+        except ops.OperationError as exc:
+            flash(str(exc), "error")
+        else:
+            flash("Patient discharged — bed released.", "success")
     else:
-        flash("Couldn't discharge — check the exit date.", "error")
-
+        flash_form_errors(form)
     return redirect(url_for("admissions.detail", admission_id=admission_id))
 
 
 @bp.route("/<int:admission_id>/transfer", methods=["POST"])
 def transfer(admission_id):
-    admission = Admission.query.get_or_404(admission_id)
-    new_bed_id = request.form.get("toBedID", type=int)
-    reason = request.form.get("reason", "")
-
-    new_bed = Bed.query.get(new_bed_id) if new_bed_id else None
-    if not new_bed or new_bed.status != "Free":
-        flash("Pick a valid, free destination bed.", "error")
-        return redirect(url_for("admissions.detail", admission_id=admission_id))
-
-    old_bed = admission.bed
-    transfer_record = PatientTransfer(
-        date=date.today(),
-        reason=reason,
-        admissionID=admission.id,
-        fromBedID=old_bed.id if old_bed else None,
-        toBedID=new_bed.id,
-    )
-    # Same dual-backend reasoning: keeps the SQLite fallback correct;
-    # redundant-but-harmless on real SQL Server where
-    # trg_patienttransfer_bed_update also does this.
-    if old_bed:
-        old_bed.status = "Free"
-    new_bed.status = "Occupied"
-    admission.bedID = new_bed.id
-
-    db.session.add(transfer_record)
-    try:
-        db.session.commit()
-    except DBAPIError:
-        db.session.rollback()
-        flash("The database rejected this transfer — the destination bed may no longer be free.", "error")
-        return redirect(url_for("admissions.detail", admission_id=admission_id))
-
-    flash(f"Patient transferred to bed {new_bed.id}.", "success")
+    admission = db.get_or_404(Admission, admission_id)
+    form = TransferForm()
+    form.toBedID.choices = free_bed_choices()
+    if form.validate_on_submit():
+        try:
+            record = ops.transfer_patient(admission, form.toBedID.data, form.reason.data)
+        except ops.OperationError as exc:
+            flash(str(exc), "error")
+        else:
+            flash(f"Patient transferred to bed {record.toBedID}.", "success")
+    else:
+        flash_form_errors(form)
     return redirect(url_for("admissions.detail", admission_id=admission_id))

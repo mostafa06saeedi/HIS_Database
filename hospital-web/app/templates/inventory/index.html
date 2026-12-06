@@ -1,56 +1,84 @@
 {% extends "shared/base.html" %}
+{% import "shared/macros.html" as ui %}
 {% block title %}Inventory{% endblock %}
 
 {% block content %}
-<div class="page-head">
-  <div>
-    <p class="eyebrow">Module 7 · Inventory</p>
-    <h1>Inventory</h1>
+{{ ui.page_header("Module 7 · Inventory", "Inventory &amp; <span class='grad'>stock</span>", "storage.inventory is a running total kept by trg_storagetransaction_update_inventory — every IN/OUT is a storage_transaction, and the database refuses to go below zero.") }}
+
+<div class="grid grid-4 mb-3">
+  {% for s in locations %}
+  {% set tone = {"empty": "critical", "low": "warn"}.get(s.level, "good") %}
+  <div class="kpi reveal tone-var-{{ tone }}">
+    <div class="kpi-top"><span class="kpi-label">{{ s.name }}</span><span class="kpi-icon">{{ ui.icon("box") }}</span></div>
+    <div class="kpi-value"><span data-count="{{ s.inventory or 0 }}">{{ (s.inventory or 0)|num }}</span><small>units</small></div>
+    <div class="kpi-sub">{{ s.type or 'Storage' }} · {{ ui.pill(s.level, {"ok": "In stock", "low": "Low stock", "empty": "Empty"}.get(s.level, s.level)) }}</div>
+    <div class="progress {{ tone }} mt-2"><span style="width: {{ (100 * (s.inventory or 0) / peak)|round(1) }}%"></span></div>
   </div>
+  {% else %}
+  <div class="card span-all">{{ ui.empty("No storage locations", "Add one on the right.", "box") }}</div>
+  {% endfor %}
 </div>
 
-<div class="panel">
-  <p class="section-title">Current storage levels</p>
-  {% if storage_locations %}
-  <div class="kv-grid">
-    {% for s in storage_locations %}
-    <div class="kv">
-      <span class="kv-label">{{ s.name }} <span class="mono">· {{ s.type or '' }}</span></span>
-      <span class="kv-value mono {{ 'status-critical' if s.inventory is not none and s.inventory < 20 else '' }}">{{ s.inventory if s.inventory is not none else '—' }}</span>
+<div class="grid grid-main">
+  <div class="card card-flush reveal">
+    <div class="card-head">
+      <div><h3 class="card-title">{{ ui.icon("list") }} Stock movements</h3><p class="card-sub">{{ (totals.get('IN') or 0)|num }} units received · {{ (totals.get('OUT') or 0)|num }} issued</p></div>
+      <form method="get" class="row">
+        <select name="storage" class="input select-inline" onchange="this.form.submit()">
+          <option value="">All locations</option>
+          {% for s in locations %}<option value="{{ s.id }}" {{ 'selected' if storage_id == s.id }}>{{ s.name }}</option>{% endfor %}
+        </select>
+        <select name="type" class="input select-inline" style="min-width:110px" onchange="this.form.submit()">
+          <option value="">IN + OUT</option><option {{ 'selected' if kind == 'IN' }}>IN</option><option {{ 'selected' if kind == 'OUT' }}>OUT</option>
+        </select>
+      </form>
     </div>
-    {% endfor %}
+    <div class="card-body mt-1">
+      {% if transactions %}
+      <div class="table-wrap"><table class="table" id="stock-table" data-enhance>
+        <thead><tr><th data-sort>#</th><th data-sort>Date</th><th data-sort>Location</th><th data-sort>Drug</th><th data-sort>Movement</th><th data-sort class="text-right">Qty</th><th>Reason</th></tr></thead>
+        <tbody>
+          {% for t in transactions %}
+          <tr>
+            <td class="mono">#{{ t.id }}</td><td class="mono" data-value="{{ t.date }}">{{ t.date|d }}</td>
+            <td>{{ t.storage.name if t.storage else '—' }}</td><td class="cell-main">{{ t.drug.name if t.drug else '—' }}</td>
+            <td>{% if t.type == 'IN' %}<span class="pill pill-good no-dot">{{ ui.icon("arrow-in", "i-sm") }} IN</span>{% else %}<span class="pill pill-warn no-dot">{{ ui.icon("arrow-out", "i-sm") }} OUT</span>{% endif %}</td>
+            <td class="mono text-right">{{ t.quantity|num }}</td><td class="dim">{{ t.reason or '—' }}</td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table></div>
+      {{ ui.pager(pagination, 'inventory.index') }}
+      {% else %}{{ ui.empty("No movements", "Receive stock to get started.", "box") }}{% endif %}
+    </div>
   </div>
-  {% else %}
-  <div class="empty-state"><p>No storage locations registered yet.</p></div>
-  {% endif %}
-</div>
 
-<div class="panel">
-  <p class="section-title">Transaction log (drugs only)</p>
-  {% if rows %}
-  <table class="data-table">
-    <thead>
-      <tr>{% for key, label in columns %}<th>{{ label }}</th>{% endfor %}</tr>
-    </thead>
-    <tbody>
-      {% for row in rows %}
-      <tr>
-        {% for key, label in columns %}
-        <td class="{{ 'mono' if row.get('_mono_' + key) else '' }}">{{ row.get(key, '—') }}</td>
-        {% endfor %}
-      </tr>
-      {% endfor %}
-    </tbody>
-  </table>
-  {% else %}
-  <div class="empty-state"><p>No stock movements logged yet.</p></div>
-  {% endif %}
-</div>
-
-<div class="build-note">
-  <strong>Known gap —</strong> equipment rows in <span class="mono">storage</span>
-  (registered via <span class="mono">sp_AddInventoryItem</span>) have no
-  in/out transaction history yet, since <span class="mono">storage_transaction.drugID</span>
-  is required. Worth a follow-up migration if equipment tracking matters for grading.
+  <div class="stack">
+    <div class="card glow reveal">
+      <div class="card-head"><div><h3 class="card-title">{{ ui.icon("swap") }} Record movement</h3><p class="card-sub">sp_ReceiveStock (IN) · manual issue (OUT)</p></div></div>
+      <div class="card-body">
+        <form method="post" action="{{ url_for('inventory.movement') }}" novalidate>
+          {{ movement_form.hidden_tag() }}
+          {{ ui.field(movement_form.storageID) }}
+          {{ ui.field(movement_form.drugID) }}
+          <div class="form-grid">{{ ui.field(movement_form.type) }}{{ ui.field(movement_form.quantity, attrs={"min": 1, "placeholder": "100"}) }}</div>
+          {{ ui.field(movement_form.reason, attrs={"placeholder": "Restock / ward request…"}) }}
+          <button class="btn btn-block" type="submit">{{ ui.icon("check") }} Save movement</button>
+        </form>
+      </div>
+    </div>
+    <div class="card reveal">
+      <div class="card-head"><div><h3 class="card-title">{{ ui.icon("plus") }} Add storage location</h3><p class="card-sub">sp_AddInventoryItem</p></div></div>
+      <div class="card-body">
+        <form method="post" action="{{ url_for('inventory.add_storage') }}" novalidate>
+          {{ storage_form.hidden_tag() }}
+          {{ ui.field(storage_form.name, attrs={"placeholder": "e.g. Pediatric Ward Store"}) }}
+          <div class="form-grid">{{ ui.field(storage_form.type) }}{{ ui.field(storage_form.inventory) }}</div>
+          <button class="btn btn-sm btn-ghost btn-block" type="submit">{{ ui.icon("plus") }} Add location</button>
+        </form>
+        <p class="xs faint mt-2 mb-0">Low-stock threshold: {{ low_threshold }} units. Equipment rows can't have transactions yet because storage_transaction.drugID is required by the schema.</p>
+      </div>
+    </div>
+  </div>
 </div>
 {% endblock %}

@@ -2,12 +2,11 @@
 Module 8 — Financial
 Mirrors: paymentmethod, invoice, invoiceitem, payment
 
-`payment` is a new table in the real schema — an actual payment/prepayment
-ledger, separate from `invoice` (which is the bill) and `invoiceitem`
-(which is the line items). trg_invoiceitem_recalculate_total and
-trg_payment_update_invoice keep invoice.total_amount / insuranceAmount /
-patientAmount / paidAmount / status all in sync automatically at the DB
-level whenever items or payments are inserted.
+`payment` is a real payment/prepayment ledger, separate from `invoice`
+(the bill) and `invoiceitem` (its line items).
+trg_invoiceitem_recalculate_total and trg_payment_update_invoice keep
+invoice.total_amount / insuranceAmount / patientAmount / paidAmount /
+status in sync at the database level.
 """
 from app.extensions import db
 
@@ -45,13 +44,20 @@ class Invoice(db.Model):
 
     @property
     def remaining_balance(self):
-        if self.patientAmount is None or self.paidAmount is None:
+        if self.patientAmount is None:
             return None
-        return self.patientAmount - self.paidAmount
+        return max(self.patientAmount - (self.paidAmount or 0), 0)
+
+    @property
+    def paid_percent(self):
+        if not self.total_amount:
+            return 0
+        return min(100, round(100.0 * (self.paidAmount or 0) / self.total_amount))
 
 
 class InvoiceItem(db.Model):
     __tablename__ = "invoiceitem"
+    __table_args__ = {"implicit_returning": False}  # trg_invoiceitem_recalculate_total
 
     id = db.Column(db.Integer, primary_key=True)
     invoiceID = db.Column(db.Integer, db.ForeignKey("invoice.id"))
@@ -65,6 +71,7 @@ class InvoiceItem(db.Model):
 
 class Payment(db.Model):
     __tablename__ = "payment"
+    __table_args__ = {"implicit_returning": False}  # trg_payment_update_invoice
 
     id = db.Column(db.Integer, primary_key=True)
     invoiceID = db.Column(db.Integer, db.ForeignKey("invoice.id"))

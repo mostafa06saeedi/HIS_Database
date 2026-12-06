@@ -1,44 +1,70 @@
 {% extends "shared/base.html" %}
+{% import "shared/macros.html" as ui %}
 {% block title %}Patients{% endblock %}
 
 {% block content %}
-<div class="page-head">
-  <div>
-    <p class="eyebrow">Module 1 · Patient Management</p>
-    <h1>Patients</h1>
-  </div>
-  <a href="{{ url_for('patients.create') }}" class="btn">+ Register patient</a>
+{% call ui.page_header("Module 1 · Patient Management", "Patients", "Registered by national ID, each with one medical record, ICD-coded diagnoses, allergies, follow-ups and a full drug history.") %}
+  <a class="btn" href="{{ url_for('patients.create') }}">{{ ui.icon("user-plus") }} Register patient</a>
+{% endcall %}
+
+<div class="stat-strip mb-3 reveal">
+  <div class="stat"><div class="stat-label">Registered</div><div class="stat-value" data-count="{{ stats.total }}">{{ stats.total }}</div></div>
+  <div class="stat"><div class="stat-label">Currently admitted</div><div class="stat-value tone-critical" data-count="{{ stats.inpatients }}">{{ stats.inpatients }}</div></div>
+  <div class="stat"><div class="stat-label">Female</div><div class="stat-value tone-violet">{{ stats.female }}</div></div>
+  <div class="stat"><div class="stat-label">Male</div><div class="stat-value tone-info">{{ stats.male }}</div></div>
 </div>
 
-<form class="toolbar" method="get">
-  <input type="text" name="q" placeholder="Search by name or national ID…" value="{{ q }}">
-  <button class="btn btn-ghost" type="submit">Search</button>
+<form class="toolbar reveal" method="get">
+  <div class="search-box">{{ ui.icon("search", "i-sm") }}<input type="search" name="q" value="{{ term }}" placeholder="Name, national ID or phone…"></div>
+  <select name="status" class="select-inline" onchange="this.form.submit()">
+    <option value="">All patients</option>
+    <option value="inpatient" {{ 'selected' if status == 'inpatient' }}>Admitted now</option>
+    <option value="outpatient" {{ 'selected' if status == 'outpatient' }}>Outpatients</option>
+  </select>
+  <select name="gender" class="select-inline" onchange="this.form.submit()">
+    <option value="">Any gender</option>
+    <option value="Female" {{ 'selected' if gender == 'Female' }}>Female</option>
+    <option value="Male" {{ 'selected' if gender == 'Male' }}>Male</option>
+  </select>
+  <select name="insurance" class="select-inline" onchange="this.form.submit()">
+    <option value="">Any insurance</option>
+    {% for ins in insurances %}<option value="{{ ins.id }}" {{ 'selected' if insurance_id == ins.id }}>{{ ins.name }}</option>{% endfor %}
+  </select>
+  <button class="btn btn-ghost" type="submit">{{ ui.icon("filter") }} Apply</button>
+  {% if term or status or gender or insurance_id %}<a class="btn btn-ghost" href="{{ url_for('patients.index') }}">{{ ui.icon("x") }} Clear</a>{% endif %}
+  <span class="grow"></span>
+  {{ ui.table_tools("patients-table", "patients") }}
 </form>
 
-<div class="panel">
-  {% if patients %}
-  <table class="data-table">
-    <thead>
-      <tr><th>National ID</th><th>Name</th><th>Age</th><th>Gender</th><th>Phone</th><th>Insurance</th></tr>
-    </thead>
-    <tbody>
-      {% for p in patients %}
-      <tr onclick="window.location='{{ url_for('patients.detail', national_id=p.nationalID) }}'" style="cursor:pointer">
-        <td class="mono">{{ p.nationalID }}</td>
-        <td>{{ p.name }}</td>
-        <td class="mono">{{ p.age if p.age is not none else '—' }}</td>
-        <td>{{ p.gender or '—' }}</td>
-        <td class="mono">{{ p.phone or '—' }}</td>
-        <td>{{ p.insurance.name if p.insurance else '—' }}</td>
-      </tr>
-      {% endfor %}
-    </tbody>
-  </table>
-  {% else %}
-  <div class="empty-state">
-    <p>No patients match.</p>
-    <p class="empty-sub">Try a different search, or register a new patient.</p>
+<div class="card card-flush reveal">
+  <div class="card-body">
+    {% if patients %}
+    <div class="table-wrap">
+      <table class="table" id="patients-table" data-enhance>
+        <thead><tr>
+          <th data-sort>Patient</th><th data-sort>National ID</th><th data-sort>Age</th><th data-sort>Gender</th>
+          <th data-sort>Phone</th><th data-sort>Insurance</th><th>Status</th><th></th>
+        </tr></thead>
+        <tbody>
+          {% for p in patients %}
+          <tr data-href="{{ url_for('patients.detail', national_id=p.nationalID) }}">
+            <td>{{ ui.person(p.name, p.address) }}</td>
+            <td class="mono">{{ p.nationalID }}</td>
+            <td class="mono" data-value="{{ p.age if p.age is not none else -1 }}">{{ p.age if p.age is not none else '—' }}</td>
+            <td>{{ p.gender or '—' }}</td>
+            <td class="mono">{{ p.phone or '—' }}</td>
+            <td>{% if p.insurance %}<span class="tag">{{ p.insurance.name }}{% if p.insurance.coveragepercent is not none %} · {{ p.insurance.coveragepercent|int }}%{% endif %}</span>{% else %}<span class="faint">—</span>{% endif %}</td>
+            <td>{% if p.nationalID in active_ids %}{{ ui.pill('Occupied', 'Admitted') }}{% else %}{{ ui.pill('muted', 'Outpatient') }}{% endif %}</td>
+            <td class="actions"><a class="btn btn-ghost btn-xs" href="{{ url_for('patients.detail', national_id=p.nationalID) }}">Open {{ ui.icon("arrow-right") }}</a></td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    {{ ui.pager(pagination, 'patients.index') }}
+    {% else %}
+      {{ ui.empty("No patients match", "Try a different search, or register a new patient.", "user") }}
+    {% endif %}
   </div>
-  {% endif %}
 </div>
 {% endblock %}

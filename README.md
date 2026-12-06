@@ -9,9 +9,12 @@
 ![Python](https://img.shields.io/badge/Python-3.x-3776AB?style=for-the-badge&logo=python&logoColor=white)
 ![Tables](https://img.shields.io/badge/Tables-37-0366d6?style=for-the-badge)
 ![Modules](https://img.shields.io/badge/Modules-9-6f42c1?style=for-the-badge)
+![Web Console](https://img.shields.io/badge/Web%20Console-v2-22d3ee?style=for-the-badge)
 
 
-*A fully relational, fully operational Hospital Information System — schema, business logic, security, and a working web console — built as if there were no Phase 2.*
+*A fully relational, fully operational Hospital Information System — schema, business logic, security, and a live web console with a patient portal.*
+
+![HIS Ops Console](docs/screenshots/dashboard.jpg)
 
 </div>
 
@@ -27,7 +30,7 @@
 - [Design Decisions](#-design-decisions)
 - [Getting Started](#-getting-started)
 - [Repository Structure](#-repository-structure)
-- [Beyond Phase 1](#-beyond-phase-1)
+- [Open Items](#-open-items)
 - [Team](#-team)
 
 ---
@@ -122,18 +125,32 @@ This is what makes Phase 1 *operational* rather than just a diagram: the busines
 
 ## 🖥️ Web Console
 
-A staff-facing Flask application (`hospital-web/`) sits on top of the schema — the graphical component the brief asked for, connected live to this database over the team's Tailscale-linked SQL Server.
+`hospital-web/` is a Flask application on top of the schema: a staff **command center** for every module plus a **patient self-service portal**. It runs against the team's SQL Server — or, with zero setup, against an offline SQLite demo that is built automatically from `sample.sql` + `phase2_sample.sql`.
 
 | Module | What's there |
 |---|---|
-| **Dashboard** | Live bed board, hospital vitals strip, open-alert feed |
-| **Patients** | Search/register/edit, medical record, ICD diagnoses, drug history |
-| **Admissions** | Admit / discharge / transfer, with full bed-board integration |
-| **IoT & Alerts** | Device registry, live sensor logs, alert queue (acknowledge / resolve) |
-| **Lab & Imaging** | Requests + a dedicated critical-alert queue routed to the assigned doctor |
-| **Staff · Appointments · Pharmacy · Inventory · Financial** | Live, database-backed views across the remaining modules |
+| **Command Center** | Live KPIs, patient-flow chart, alert center, animated bedside ECG monitors fed by IoT readings, bed board, OR status, today's visits, activity stream |
+| **Patients** | Search & filters, registration, tabbed record: care timeline, vitals, ICD diagnoses + outcomes, allergies, medical record, encounters, drug history, labs, follow-ups, billing |
+| **Appointments** | Conflict-checked booking, reschedule, cancel, check-in → visit → check-out with wait-time tracking |
+| **Admissions & Beds** | Admit / transfer / discharge, interactive bed board, length of stay, 30-day readmission flag |
+| **Lab & Imaging** | Orders, results against reference ranges, automatic critical alerts, review queue |
+| **Pharmacy & Inventory** | e-Prescriptions with interaction & allergy checks, dispensing from stock, drug catalogue, stock movements |
+| **Billing** | Invoices with insurance split, line items, payment ledger, printable invoice |
+| **Staff** | ISA-aware directory, staff profiles, weekly shift roster |
+| **IoT & Smart Alerts** | Devices, live readings with threshold bands, vital-alert queue, global + per-patient thresholds |
+| **Phase 2** | Follow-ups, OR board & utilisation, prescription safety triage, Reports & KPIs with CSV export |
+| **Patient portal** | Own appointments (book / cancel), lab results, prescriptions and bills — the `vw_My*` views on the web |
+| **Security** | Sign-in compatible with `sp_Login` hashes, role-based access per module, CSRF protection, account administration |
 
-The visual design borrows its colour vocabulary directly from a bedside patient monitor — the same green/amber/red a nurse already reads at a glance carries the same meaning everywhere status appears (beds, alerts, lab results), rather than being decorative. Numbers and IDs are set in a monospace face to read like a digital readout.
+Dark & light themes, mobile layout, command palette (<kbd>Ctrl</kbd>+<kbd>K</kbd>), notifications, toasts, sortable tables with CSV export — and an end-to-end smoke test (`python smoketest.py`, 239 checks).
+
+| | |
+|---|---|
+| ![Patient record](docs/screenshots/patient-record.jpg) | ![Bed board](docs/screenshots/bed-board.jpg) |
+| ![Operating rooms](docs/screenshots/operating-rooms.jpg) | ![Reports & KPIs](docs/screenshots/reports.jpg) |
+| ![Patient portal](docs/screenshots/patient-portal.jpg) | ![Light theme](docs/screenshots/dashboard-light.jpg) |
+
+👉 Full feature list, setup and architecture notes: [`hospital-web/README.md`](hospital-web/README.md)
 
 ---
 
@@ -163,47 +180,41 @@ Full ERD covering all 37 tables and their relationships:
 
 ## 🚀 Getting Started
 
-### Prerequisites
-- Microsoft SQL Server 2019+ and SSMS
-- Python 3.10+ (for the web console)
-- ODBC Driver 17+ for SQL Server
+### Fastest: try the web console offline
 
-### 1 — Database
+```bash
+cd hospital-web
+python -m venv .venv && .venv\Scripts\activate     # macOS/Linux: source .venv/bin/activate
+pip install -r requirements.txt
+python run.py
+```
 
-Run the SQL files **in order** against a fresh database:
+Open `http://localhost:5000` and pick a demo account on the sign-in page (password `Passw0rd!`). The SQLite demo is generated from the same `sample.sql` / `phase2_sample.sql` that seed the real database.
+
+### Full setup on SQL Server
+
+Prerequisites: SQL Server 2019+ and SSMS, Python 3.10+, ODBC Driver 17+ for SQL Server.
 
 ```sql
 CREATE DATABASE HospitalDB;
 GO
 USE HospitalDB;
 GO
--- then execute, in this exact order:
--- 01_schemas.sql
--- 02_functions.sql
--- 03_triggers.sql
--- 04_procedures.sql
--- 05_views.sql
--- 06_security_login_system.sql
--- 07_sample_data_and_scenario_test.sql   (+ any additional bulk sample data)
+-- Phase 1, in this exact order:
+--   schemas.sql → functions.sql → triggers.sql → views.sql → procedures.sql
+--   → security_login_system.sql → sample.sql
+-- Phase 2:
+--   phase2_schemas.sql → phase2_functions.sql → phase2_triggers.sql
+--   → phase2_views.sql → phase2_procedures.sql → phase2_sample.sql
 ```
 
 Verify:
 ```sql
 SELECT COUNT(*) FROM INFORMATION_SCHEMA.TABLES WHERE TABLE_TYPE = 'BASE TABLE';
--- Expected: 37
+-- Expected: 37 after Phase 1, 44 after Phase 2
 ```
 
-### 2 — Web console
-
-```bash
-cd hospital-web
-python3 -m venv venv && source venv/bin/activate
-pip install -r requirements.txt
-cp .env.example .env   # fill in your real SQL Server host/login
-python3 run.py
-```
-
-Open `http://localhost:5000`.
+Then point the web console at it: copy `hospital-web/.env.example` to `hospital-web/.env`, set `DATABASE_URL`, and run `python run.py`.
 
 ### Team access
 
@@ -214,30 +225,32 @@ Everyone connects to the same SQL Server instance over **Tailscale** — no port
 ## 📁 Repository Structure
 
 ```
-├── 01_schemas.sql
-├── 02_functions.sql
-├── 03_triggers.sql
-├── 04_procedures.sql
-├── 05_views.sql
-├── 06_security_login_system.sql
-├── 07_sample.sql
-├── ER diagram.png
-├── hospital-web/            # Flask staff console
+├── schemas.sql                  # Phase 1 tables, keys and constraints
+├── functions.sql                # scalar / table functions
+├── triggers.sql                 # bed status, alerts, running totals
+├── views.sql                    # reporting + role-scoped views
+├── procedures.sql               # operations staff perform
+├── security_login_system.sql    # UserAccount, sp_Login, roles, RLS
+├── sample.sql                   # Phase 1 sample data
+├── phase2_*.sql                 # Phase 2 analytics & smart-care extensions (+ phase2_sample.sql)
+├── ER diagram.png · ER diagram phase2.png · DB Diagram phase2.png
+├── docs/screenshots/            # web console screenshots
+├── hospital-web/                # Flask web console (see its README)
 │   ├── app/
-│   ├── requirements.txt
-│   └── run.py
+│   ├── run.py
+│   ├── smoketest.py
+│   └── requirements.txt
 └── README.md
 ```
 
 ---
 
-## 🔮 Beyond Phase 1
+## 🔮 Open Items
 
-Everything the brief asked for is implemented and operational. What's genuinely still open, for whenever new requirements come in:
+Implemented since the original Phase 1 hand-in: the **sign-in screen** wired to `UserAccount` / `sp_Login` hashes, role-based access, the patient portal, and analytics dashboards (alert frequency, occupancy history, lab turnaround). Still open:
 
-- **Equipment inventory** — non-drug items registered in `storage` don't yet have in/out transaction history the way drugs do (`storage_transaction.drugID` is required)
-- **A real login screen in the web console** — `sp_Login` and the role/RLS layer are ready; the Flask app doesn't have a sign-in UI wired to it yet
-- **Analytics dashboards** — trend views over alert frequency, bed occupancy history, and lab turnaround time
+- **Equipment inventory** — non-drug items in `storage` can't have in/out history yet, because `storage_transaction.drugID` is required.
+- **Mild allergies vs. `prescriptionsafetyalert`** — `trg_prescriptionitem_safety_check` copies the allergy severity (`Mild` / `Moderate` / `Severe`) into a column whose CHECK only allows `Minor` / `Moderate` / `Severe`, so prescribing a drug to a patient with a *Mild* allergy to it fails on SQL Server. Mapping `Mild → Minor` in the trigger fixes it (the web console's demo mode already does).
 
 ---
 
@@ -258,12 +271,12 @@ Everything the brief asked for is implemented and operational. What's genuinely 
 
 Built with ❤️ using
 
-**SQL Server · Flask · SQLAlchemy · Bootstrap**
+**SQL Server · Flask · SQLAlchemy · Chart.js**
 
 If you found this project useful, consider giving it a ⭐ on GitHub.
 
 </div>
 
 <div align="center">
-  <sub>Database Design 1 · Final Project · Phase 1 — complete, not a placeholder for Phase 2</sub>
+  <sub>Database Design 1 · Final Project · Phase 1 + Phase 2</sub>
 </div>
