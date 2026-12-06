@@ -1,0 +1,41 @@
+{% extends "shared/base.html" %}
+{% import "shared/macros.html" as ui %}
+{% block title %}My appointments{% endblock %}
+
+{% block content %}
+{% call ui.page_header("Patient portal · vw_MyAppointments", "My <span class='grad'>appointments</span>", "Book, track and cancel your visits (sp_BookAppointment / sp_CancelAppointment).") %}
+  <a class="btn" href="{{ url_for('portal.book') }}">{{ ui.icon("calendar-plus") }} Book a visit</a>
+{% endcall %}
+
+<div class="card mb-3 reveal">
+  <div class="card-head"><h3 class="card-title">{{ ui.icon("calendar") }} Upcoming</h3></div>
+  <div class="card-body">
+    {% if upcoming %}
+    <div class="grid grid-3">
+      {% for a in upcoming %}
+      <div class="card card-pad" style="background:var(--surface-2)">
+        <div class="row-between"><span class="strong">{{ a.date|d('%A %d %B') }}</span>{{ ui.pill(a.status) }}</div>
+        <div class="kpi-value" style="font-size:26px">{{ a.time|hm }}</div>
+        <div class="small dim mt-1">{{ a.employee.name if a.employee else '' }} · {{ a.department.name if a.department else '' }}</div>
+        <div class="small faint">{{ 'Online video visit' if a.appointment_type == 'Online' else 'In person' }}</div>
+        <div class="divider"></div>
+        {{ ui.action(url_for('portal.cancel', appointment_id=a.id), "Cancel visit", "x", "btn btn-ghost btn-sm", confirm="Cancel your appointment on " ~ (a.date|d) ~ " at " ~ (a.time|hm) ~ "?", confirm_label="Cancel visit", danger=True) }}
+      </div>
+      {% endfor %}
+    </div>
+    {% else %}{{ ui.empty("Nothing booked", "Pick a department and a doctor to book your next visit.", "calendar") }}{% endif %}
+  </div>
+</div>
+
+<div class="card card-flush reveal">
+  <div class="card-head"><h3 class="card-title">{{ ui.icon("clock") }} History</h3></div>
+  <div class="card-body mt-1">
+    {% if past %}
+    <div class="table-wrap"><table class="table">
+      <thead><tr><th>Date</th><th>Doctor</th><th>Department</th><th>Type</th><th>Status</th></tr></thead>
+      <tbody>{% for a in past %}<tr><td class="mono">{{ a.date|d }} {{ a.time|hm }}</td><td>{{ a.employee.name if a.employee else '—' }}</td><td>{{ a.department.name if a.department else '—' }}</td><td>{{ a.appointment_type|status_label }}</td><td>{{ ui.pill(a.status) }}</td></tr>{% endfor %}</tbody>
+    </table></div>
+    {% else %}{{ ui.empty("No past visits", "", "clock") }}{% endif %}
+  </div>
+</div>
+{% endblock %}

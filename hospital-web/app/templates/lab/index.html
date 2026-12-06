@@ -1,41 +1,62 @@
 {% extends "shared/base.html" %}
+{% import "shared/macros.html" as ui %}
 {% block title %}Lab & Imaging{% endblock %}
 
 {% block content %}
-<div class="page-head">
-  <div>
-    <p class="eyebrow">Module 5 · Lab & Imaging</p>
-    <h1>Lab & Imaging Requests</h1>
-    <p class="page-sub">Flow: Labimagingrequest → labresult → (if out of range) labalert → doctor.</p>
+{% call ui.page_header("Module 5 · Lab & Imaging", "Lab &amp; <span class='grad'>imaging</span>", "Labimagingrequest → labresult → (out of range) labalert → doctor. Critical results raise an alert automatically via trg_labresult_critical_alert.") %}
+  <a class="btn {{ 'btn-danger' if open_alert_count else 'btn-ghost' }}" href="{{ url_for('lab.alerts') }}">{{ ui.icon("bell") }} {{ open_alert_count }} open alert{{ 's' if open_alert_count != 1 }}</a>
+  <a class="btn" href="{{ url_for('lab.create') }}">{{ ui.icon("plus") }} New request</a>
+{% endcall %}
+
+<div class="grid grid-4 mb-3">
+  {{ ui.kpi("Requested", counts.get('Requested', 0), "file", "info", "waiting for the lab", url_for('lab.index', status='Requested'), count=counts.get('Requested', 0)) }}
+  {{ ui.kpi("In progress", counts.get('InProgress', 0), "flask", "cyan", "being processed", url_for('lab.index', status='InProgress'), count=counts.get('InProgress', 0)) }}
+  {{ ui.kpi("Completed", counts.get('Completed', 0), "check-circle", "good", "results reported", url_for('lab.index', status='Completed'), count=counts.get('Completed', 0)) }}
+  {{ ui.kpi("Critical alerts", open_alert_count, "alert", "critical" if open_alert_count else "good", "awaiting doctor review", url_for('lab.alerts'), count=open_alert_count, alarm=open_alert_count > 0) }}
+</div>
+
+<div class="toolbar reveal">
+  <div class="chips">
+    {{ ui.chip(url_for('lab.index', type=kind), "All", not status) }}
+    {% for s in ['Requested', 'InProgress', 'Completed'] %}{{ ui.chip(url_for('lab.index', status=s, type=kind), s|status_label, status == s, counts.get(s, 0)) }}{% endfor %}
   </div>
-  <a href="{{ url_for('lab.alerts') }}" class="btn {{ 'btn-danger' if open_alert_count > 0 else 'btn-ghost' }}">
-    {{ open_alert_count }} open lab alert{{ 's' if open_alert_count != 1 else '' }} →
-  </a>
+  <div class="chips">
+    {{ ui.chip(url_for('lab.index', status=status), "Lab + imaging", not kind) }}
+    {{ ui.chip(url_for('lab.index', status=status, type='Lab'), "Lab", kind == 'Lab') }}
+    {{ ui.chip(url_for('lab.index', status=status, type='Imaging'), "Imaging", kind == 'Imaging') }}
+  </div>
+  <span class="grow"></span>
+  {{ ui.table_tools("lab-table", "lab-requests") }}
 </div>
 
-<div class="panel">
-  {% if rows %}
-  <table class="data-table">
-    <thead>
-      <tr>{% for key, label in columns %}<th>{{ label }}</th>{% endfor %}</tr>
-    </thead>
-    <tbody>
-      {% for row in rows %}
-      <tr>
-        {% for key, label in columns %}
-        <td class="{{ 'mono' if row.get('_mono_' + key) else '' }}">{{ row.get(key, '—') }}</td>
-        {% endfor %}
-      </tr>
-      {% endfor %}
-    </tbody>
-  </table>
-  {% else %}
-  <div class="empty-state"><p>No lab or imaging requests yet.</p></div>
-  {% endif %}
-</div>
-
-<div class="build-note">
-  <strong>Extend this module —</strong> add a detail page per request showing the full
-  labresult row plus its isCritical reference range.
+<div class="card card-flush reveal">
+  <div class="card-body">
+    {% if requests %}
+    <div class="table-wrap">
+      <table class="table" id="lab-table" data-enhance>
+        <thead><tr><th data-sort>#</th><th data-sort>Date</th><th data-sort>Type</th><th data-sort>Patient</th><th data-sort>Requested by</th><th>Result</th><th data-sort>Status</th><th></th></tr></thead>
+        <tbody>
+          {% for r in requests %}
+          {% set patient = r.patient %}
+          {% set result = r.results[-1] if r.results else None %}
+          <tr data-href="{{ url_for('lab.detail', request_id=r.id) }}">
+            <td class="mono">#{{ r.id }}</td>
+            <td class="mono" data-value="{{ r.date }}">{{ r.date|d }}</td>
+            <td><span class="tag">{{ ui.icon("flask" if r.type == 'Lab' else "monitor", "i-sm") }} {{ r.type }}</span></td>
+            <td>{{ ui.person(patient.name if patient else '—', 'admission #' ~ r.admissionID if r.admissionID else ('appointment #' ~ r.appointmentID if r.appointmentID else '')) }}</td>
+            <td>{{ r.employee.name if r.employee else '—' }}</td>
+            <td>{% if result %}<span class="strong">{{ result.reference_range.type if result.reference_range else 'Result' }}</span> <code>{{ result.value }}</code> {% if result.flag in ['low', 'high'] %}{{ ui.pill(result.flag, result.flag|upper) }}{% elif result.flag == 'normal' %}{{ ui.pill('normal', 'Normal') }}{% endif %}{% else %}<span class="faint">—</span>{% endif %}</td>
+            <td>{{ ui.pill(r.status) }}</td>
+            <td class="actions"><a class="btn btn-ghost btn-xs" href="{{ url_for('lab.detail', request_id=r.id) }}">{{ 'Enter result' if r.status != 'Completed' else 'View' }} {{ ui.icon("arrow-right") }}</a></td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    {{ ui.pager(pagination, 'lab.index') }}
+    {% else %}
+      {{ ui.empty("No requests here", "Create a lab or imaging request from a patient's encounter.", "flask") }}
+    {% endif %}
+  </div>
 </div>
 {% endblock %}

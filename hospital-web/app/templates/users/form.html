@@ -1,0 +1,27 @@
+{% extends "shared/base.html" %}
+{% import "shared/macros.html" as ui %}
+{% block title %}New account{% endblock %}
+
+{% block content %}
+{{ ui.page_header("Administration", "New <span class='grad'>user account</span>", "Patients link to their national ID; every other role links to an employee whose ISA subtype matches (Doctor → doctor table, Nurse → nurse table, Pharmacist / LabTech / Reception / Manager → adminstaff.role).") }}
+
+<div class="card form-card reveal">
+  <div class="card-body">
+    <form method="post" novalidate>
+      {{ form.hidden_tag() }}
+      <div class="form-grid">
+        {{ ui.field(form.username, attrs={"placeholder": "firstname.lastname", "autocomplete": "off"}) }}
+        {{ ui.field(form.password, attrs={"autocomplete": "new-password"}) }}
+        {{ ui.field(form.role) }}
+        <div></div>
+        {{ ui.field(form.employeeID, help="Required for staff roles.") }}
+        {{ ui.field(form.patientID, help="Required for the Patient role.") }}
+      </div>
+      <div class="form-actions">
+        <a class="btn btn-ghost" href="{{ url_for('users.index') }}">Cancel</a>
+        <button class="btn" type="submit">{{ ui.icon("user-plus") }} Create account</button>
+      </div>
+    </form>
+  </div>
+</div>
+{% endblock %}

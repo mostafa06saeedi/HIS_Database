@@ -2,11 +2,9 @@
 Module 5 — Lab & Imaging
 Mirrors: Labimagingrequest, isCritical, labresult, labalert
 
-Matches the team's actual executed schema (01_schemas.sql): isCritical was
-KEPT under its original name (not renamed) — labresult.status tracks
-workflow ('Pending'/'Completed'), while clinical severity lives on
-labalert.severity ('Normal'/'Moderate'/'Critical'), auto-populated by
-trg_labresult_critical_alert.
+isCritical keeps its original name — labresult.status tracks workflow
+('Pending'/'Completed'), while clinical severity lives on labalert.severity
+('Normal'/'Moderate'/'Critical'), auto-populated by trg_labresult_critical_alert.
 """
 from app.extensions import db
 
@@ -20,6 +18,14 @@ class IsCritical(db.Model):
     referenceMax = db.Column(db.Float)
     isCritical_status = db.Column(db.String(255))
     unit = db.Column(db.String(255))
+
+    @property
+    def range_label(self):
+        if self.referenceMin is None and self.referenceMax is None:
+            return "qualitative"
+        low = "—" if self.referenceMin is None else f"{self.referenceMin:g}"
+        high = "—" if self.referenceMax is None else f"{self.referenceMax:g}"
+        return f"{low} – {high} {self.unit or ''}".strip()
 
 
 class LabImagingRequest(db.Model):
@@ -38,9 +44,18 @@ class LabImagingRequest(db.Model):
     admission = db.relationship("Admission")
     results = db.relationship("LabResult", back_populates="request")
 
+    @property
+    def patient(self):
+        if self.appointment and self.appointment.patient:
+            return self.appointment.patient
+        if self.admission and self.admission.patient:
+            return self.admission.patient
+        return None
+
 
 class LabResult(db.Model):
     __tablename__ = "labresult"
+    __table_args__ = {"implicit_returning": False}  # trg_labresult_critical_alert
 
     id = db.Column(db.Integer, primary_key=True)
     reportedbyemployeeID = db.Column(db.Integer, db.ForeignKey("employee.id"))
@@ -57,6 +72,26 @@ class LabResult(db.Model):
     reference_range = db.relationship("IsCritical")
     request = db.relationship("LabImagingRequest", back_populates="results")
     alerts = db.relationship("LabAlert", back_populates="lab_result")
+
+    @property
+    def numeric_value(self):
+        try:
+            return float(self.value)
+        except (TypeError, ValueError):
+            return None
+
+    @property
+    def flag(self):
+        """'low' / 'high' / 'normal' / None — the same comparison the trigger makes."""
+        number = self.numeric_value
+        ref = self.reference_range
+        if number is None or ref is None:
+            return None
+        if ref.referenceMin is not None and number < ref.referenceMin:
+            return "low"
+        if ref.referenceMax is not None and number > ref.referenceMax:
+            return "high"
+        return "normal"
 
 
 class LabAlert(db.Model):

@@ -1,0 +1,22 @@
+{% extends "shared/base.html" %}
+{% import "shared/macros.html" as ui %}
+{% block title %}New invoice{% endblock %}
+
+{% block content %}
+{{ ui.page_header("Module 8 · Financial", "Open an <span class='grad'>invoice</span>", "sp_CreateInvoice — the invoice starts at 0 and Unpaid. The insurance plan is taken from the patient; line items drive the totals.") }}
+
+<div class="card form-card reveal">
+  <div class="card-body">
+    <form method="post" novalidate>
+      {{ form.hidden_tag() }}
+      {{ ui.field(form.patientID, help="Choosing a patient loads their encounters.", attrs={"data-refresh": "1"}) }}
+      {{ ui.field(form.encounter, help="CK_invoice_source: an invoice must reference an admission or an appointment.") }}
+      {{ ui.field(form.paymentmethodID) }}
+      <div class="form-actions">
+        <a class="btn btn-ghost" href="{{ url_for('financial.index') }}">Cancel</a>
+        <button class="btn" type="submit">{{ ui.icon("arrow-right") }} Create &amp; add items</button>
+      </div>
+    </form>
+  </div>
+</div>
+{% endblock %}

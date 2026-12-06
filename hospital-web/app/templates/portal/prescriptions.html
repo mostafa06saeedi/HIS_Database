@@ -1,0 +1,26 @@
+{% extends "shared/base.html" %}
+{% import "shared/macros.html" as ui %}
+{% block title %}My prescriptions{% endblock %}
+
+{% block content %}
+{{ ui.page_header("Patient portal · vw_MyPrescriptions", "My <span class='grad'>prescriptions</span>", "Every medicine prescribed to you, with dose and duration.") }}
+
+{% if prescriptions %}
+<div class="grid grid-2">
+  {% for p in prescriptions %}
+  <div class="card reveal">
+    <div class="card-head"><div><h3 class="card-title">{{ ui.icon("pill") }} Prescription #{{ p.id }}</h3><p class="card-sub">{{ p.date|d }} · {{ p.employee.name if p.employee else '' }}</p></div>{{ ui.pill(p.status) }}</div>
+    <div class="card-body">
+      <ul class="list">
+        {% for item in p.items %}
+        <li class="list-item"><span class="feed-icon t-cyan">{{ ui.icon("pill") }}</span><div class="grow"><div class="t">{{ item.drug.name if item.drug else '?' }}</div><div class="m">{{ item.dose or '' }}{{ ' · ' ~ item.duration if item.duration }}</div></div><span class="mono small">× {{ item.quantity }}</span></li>
+        {% else %}<li class="list-item faint">No items</li>{% endfor %}
+      </ul>
+    </div>
+  </div>
+  {% endfor %}
+</div>
+{% else %}
+<div class="card">{{ ui.empty("No prescriptions", "", "pill") }}</div>
+{% endif %}
+{% endblock %}

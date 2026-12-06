@@ -1,55 +1,51 @@
 {% extends "shared/base.html" %}
-{% block title %}Lab Alerts{% endblock %}
+{% import "shared/macros.html" as ui %}
+{% block title %}Lab alerts{% endblock %}
 
 {% block content %}
-<div class="page-head">
-  <div>
-    <p class="eyebrow">Module 5 · Lab & Imaging</p>
-    <h1>Lab Alerts</h1>
-    <p class="page-sub">Critical-range results, routed straight to the responsible doctor.</p>
+{% call ui.page_header("Module 5 · Lab & Imaging", "Critical <span class='grad'>lab alerts</span>", "Out-of-range results routed to the requesting doctor. Workflow: Unreviewed → ConfirmedByNurse → Resolved.") %}
+  <a class="btn btn-ghost" href="{{ url_for('lab.index') }}">{{ ui.icon("chevron-left") }} Requests</a>
+{% endcall %}
+
+<div class="toolbar reveal">
+  <div class="chips">
+    {{ ui.chip(url_for('lab.alerts', status='open'), "Open", status_filter == 'open') }}
+    {{ ui.chip(url_for('lab.alerts', status='all'), "All", status_filter == 'all') }}
   </div>
-  <a href="{{ url_for('lab.index') }}" class="btn btn-ghost">← Back to requests</a>
+  <span class="grow"></span>
+  {{ ui.table_tools("lab-alerts", "lab-alerts") }}
 </div>
 
-<div class="toolbar">
-  <a href="{{ url_for('lab.alerts', status='open') }}" class="btn btn-sm {{ 'btn' if status_filter == 'open' else 'btn-ghost' }}">Open</a>
-  <a href="{{ url_for('lab.alerts', status='all') }}" class="btn btn-sm {{ 'btn' if status_filter == 'all' else 'btn-ghost' }}">All</a>
-</div>
-
-<div class="panel">
-  {% if alerts %}
-  <table class="data-table">
-    <thead>
-      <tr><th>ID</th><th>Severity</th><th>Result</th><th>Assigned doctor</th><th>Created</th><th>Status</th><th></th></tr>
-    </thead>
-    <tbody>
-      {% for a in alerts %}
-      <tr>
-        <td class="mono">#{{ a.id }}</td>
-        <td>
-          <span class="dot dot-{{ 'critical' if a.severity|lower == 'critical' else ('warn' if a.severity|lower == 'moderate' else 'good') }}"></span>
-          {{ a.severity or '—' }}
-        </td>
-        <td class="mono">{{ a.lab_result.value if a.lab_result else '—' }} <span style="color:var(--text-dim)">({{ a.lab_result.reference_range.type if a.lab_result and a.lab_result.reference_range else '' }})</span></td>
-        <td>{{ a.doctor.employee.name if a.doctor and a.doctor.employee else '—' }}</td>
-        <td class="mono">{{ a.createdAt or '—' }}</td>
-        <td>
-          {% set status_css = 'resolved' if a.status == 'Resolved' else ('acknowledged' if a.status == 'ConfirmedByNurse' else 'unreviewed') %}
-          <span class="tag tag-{{ status_css }}">{{ a.status or 'Unreviewed' }}</span>
-        </td>
-        <td>
-          {% if a.status != "Resolved" %}
-          <form method="post" action="{{ url_for('lab.resolve_alert', alert_id=a.id) }}">
-            <button class="btn btn-sm" type="submit">Resolve</button>
-          </form>
-          {% endif %}
-        </td>
-      </tr>
-      {% endfor %}
-    </tbody>
-  </table>
-  {% else %}
-  <div class="empty-state"><p>No lab alerts to show.</p></div>
-  {% endif %}
+<div class="card card-flush reveal">
+  <div class="card-body">
+    {% if alerts %}
+    <div class="table-wrap">
+      <table class="table" id="lab-alerts" data-enhance>
+        <thead><tr><th data-sort>#</th><th data-sort>Severity</th><th>Result</th><th data-sort>Patient</th><th data-sort>Assigned doctor</th><th data-sort>Created</th><th data-sort>Status</th><th class="actions"></th></tr></thead>
+        <tbody>
+          {% for a in alerts %}
+          {% set r = a.lab_result %}
+          {% set patient = r.request.patient if r and r.request else None %}
+          <tr>
+            <td class="mono">#{{ a.id }}</td>
+            <td>{{ ui.pill(a.severity, cls='pulse' if a.status == 'Unreviewed' else '') }}</td>
+            <td>{% if r %}<a href="{{ url_for('lab.detail', request_id=r.LabimagingrequestID) }}"><span class="strong">{{ r.reference_range.type if r.reference_range else 'Result' }}</span> <code>{{ r.value }}</code></a><div class="cell-sub">ref {{ r.reference_range.range_label if r.reference_range else '—' }}</div>{% else %}—{% endif %}</td>
+            <td>{{ patient.name if patient else '—' }}</td>
+            <td>{{ a.doctor.employee.name if a.doctor and a.doctor.employee else '—' }}</td>
+            <td class="mono" data-value="{{ a.createdAt }}">{{ a.createdAt|d }}</td>
+            <td>{{ ui.pill(a.status) }}</td>
+            <td class="actions"><div class="btn-row" style="justify-content:flex-end">
+              {% if a.status == 'Unreviewed' %}{{ ui.action(url_for('lab.acknowledge_alert', alert_id=a.id), "Confirm", "user-check", "btn btn-soft warn btn-xs") }}{% endif %}
+              {% if a.status != 'Resolved' %}{{ ui.action(url_for('lab.resolve_alert', alert_id=a.id), "Resolve", "check", "btn btn-xs") }}{% else %}<span class="small faint">{{ a.resolvedAt|d }}</span>{% endif %}
+            </div></td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    {% else %}
+      {{ ui.empty("No lab alerts", "Nothing critical is waiting for review.", "check-circle") }}
+    {% endif %}
+  </div>
 </div>
 {% endblock %}

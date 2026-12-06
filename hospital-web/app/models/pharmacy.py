@@ -1,6 +1,6 @@
 """
 Module 6 — Pharmacy & Electronic Prescriptions
-Mirrors: prescription, drug, prescriptionitem
+Mirrors: prescription, drug, prescriptionitem, druginteraction
 """
 from app.extensions import db
 
@@ -23,7 +23,7 @@ class Prescription(db.Model):
     appointmentID = db.Column(db.Integer, db.ForeignKey("appointment.id"))
     admissionID = db.Column(db.Integer, db.ForeignKey("admission.id"))
     date = db.Column(db.Date)
-    status = db.Column(db.String(255))
+    status = db.Column(db.String(255))  # Pending | Dispensed | Cancelled
 
     patient = db.relationship("Patient")
     employee = db.relationship("Employee")
@@ -31,9 +31,14 @@ class Prescription(db.Model):
     admission = db.relationship("Admission")
     items = db.relationship("PrescriptionItem", back_populates="prescription")
 
+    @property
+    def drug_names(self):
+        return ", ".join(item.drug.name for item in self.items if item.drug) or "—"
+
 
 class PrescriptionItem(db.Model):
     __tablename__ = "prescriptionitem"
+    __table_args__ = {"implicit_returning": False}  # trg_prescriptionitem_safety_check
 
     id = db.Column(db.Integer, primary_key=True)
     prescriptionID = db.Column(db.Integer, db.ForeignKey("prescription.id"))
@@ -44,6 +49,9 @@ class PrescriptionItem(db.Model):
 
     prescription = db.relationship("Prescription", back_populates="items")
     drug = db.relationship("Drug")
+
+    # Phase 2 (§5 — clinical decision support: interaction/allergy alerts)
+    safety_alerts = db.relationship("PrescriptionSafetyAlert", back_populates="item")
 
 
 class DrugInteraction(db.Model):

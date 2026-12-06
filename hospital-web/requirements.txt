@@ -1,6 +1,11 @@
-Flask==3.0.3
-Flask-SQLAlchemy==3.1.1
-Flask-WTF==1.2.1
-WTForms==3.1.2
-pyodbc==5.1.0
-python-dotenv==1.0.1
+# Web console for the HIS database (Python 3.10+)
+Flask>=3.0,<4
+Flask-SQLAlchemy>=3.1,<4
+Flask-WTF>=1.2,<2
+WTForms>=3.1,<3.4
+SQLAlchemy>=2.0.30,<2.1
+python-dotenv>=1.0
+
+# SQL Server driver — only needed when DATABASE_URL points at SQL Server.
+# Also install "ODBC Driver 17/18 for SQL Server" from Microsoft.
+pyodbc>=5.1

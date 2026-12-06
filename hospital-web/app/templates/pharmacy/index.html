@@ -1,64 +1,55 @@
 {% extends "shared/base.html" %}
+{% import "shared/macros.html" as ui %}
 {% block title %}Pharmacy{% endblock %}
 
 {% block content %}
-<div class="page-head">
-  <div>
-    <p class="eyebrow">Module 6 · Pharmacy & Electronic Prescriptions</p>
-    <h1>Prescriptions</h1>
-    <p class="page-sub">Electronic prescriptions issued by physicians, sent directly to the pharmacy.</p>
+{% call ui.page_header("Module 6 · Pharmacy & e-Prescriptions", "Pharmacy <span class='grad'>queue</span>", "Electronic prescriptions from physicians. Every drug added is checked against druginteraction and the patient's allergies; dispensing writes storage OUT transactions.") %}
+  <a class="btn btn-ghost" href="{{ url_for('pharmacy.drugs') }}">{{ ui.icon("layers") }} Drug catalogue</a>
+  {% if current_user.can('safety') %}<a class="btn {{ 'btn-soft critical' if pending_safety_alert_count else 'btn-ghost' }}" href="{{ url_for('safety.index') }}">{{ ui.icon("shield") }} {{ pending_safety_alert_count }} safety alert{{ 's' if pending_safety_alert_count != 1 }}</a>{% endif %}
+  {% if current_user.role in ['Doctor', 'Manager'] %}<a class="btn" href="{{ url_for('pharmacy.create') }}">{{ ui.icon("plus") }} New prescription</a>{% endif %}
+{% endcall %}
+
+<div class="grid grid-3 mb-3">
+  {{ ui.kpi("Pending", counts.get('Pending', 0), "clock", "warn", "waiting to be dispensed", url_for('pharmacy.index', status='Pending'), count=counts.get('Pending', 0)) }}
+  {{ ui.kpi("Dispensed", counts.get('Dispensed', 0), "check-circle", "good", "handed to patients", url_for('pharmacy.index', status='Dispensed'), count=counts.get('Dispensed', 0)) }}
+  {{ ui.kpi("Cancelled", counts.get('Cancelled', 0), "x-circle", "muted", "voided prescriptions", url_for('pharmacy.index', status='Cancelled'), count=counts.get('Cancelled', 0)) }}
+</div>
+
+<div class="toolbar reveal">
+  <div class="chips">
+    {% for s in ['Pending', 'Dispensed', 'Cancelled', 'all'] %}{{ ui.chip(url_for('pharmacy.index', status=s), s|capitalize if s == 'all' else s, status == s) }}{% endfor %}
   </div>
+  <span class="grow"></span>
+  {{ ui.table_tools("rx-table", "prescriptions") }}
 </div>
 
-<div class="panel">
-  {% if rows %}
-  <table class="data-table">
-    <thead>
-      <tr>{% for key, label in columns %}<th>{{ label }}</th>{% endfor %}</tr>
-    </thead>
-    <tbody>
-      {% for row in rows %}
-      <tr>
-        {% for key, label in columns %}
-        <td class="{{ 'mono' if row.get('_mono_' + key) else '' }}">{{ row.get(key, '—') }}</td>
-        {% endfor %}
-      </tr>
-      {% endfor %}
-    </tbody>
-  </table>
-  {% else %}
-  <div class="empty-state"><p>No prescriptions yet.</p></div>
-  {% endif %}
-</div>
-
-<div class="panel">
-  <p class="section-title">Known drug interactions</p>
-  {% if interactions %}
-  <table class="data-table">
-    <thead><tr><th>Drug A</th><th>Drug B</th><th>Severity</th><th>Description</th></tr></thead>
-    <tbody>
-      {% for i in interactions %}
-      <tr>
-        <td>{{ i.drug_a.name if i.drug_a else '—' }}</td>
-        <td>{{ i.drug_b.name if i.drug_b else '—' }}</td>
-        <td>
-          <span class="dot dot-{{ 'critical' if i.severity|lower == 'severe' else ('warn' if i.severity|lower == 'moderate' else 'good') }}"></span>
-          {{ i.severity }}
-        </td>
-        <td>{{ i.description or '—' }}</td>
-      </tr>
-      {% endfor %}
-    </tbody>
-  </table>
-  {% else %}
-  <div class="empty-state"><p>No interactions on file.</p></div>
-  {% endif %}
-</div>
-
-<div class="build-note">
-  <strong>Extend this module —</strong> add an issue-prescription form; the
-  database already checks interactions live via <span class="mono">sp_AddPrescriptionItem</span>
-  every time a drug is added, so the form just needs to surface whatever
-  warning rows that procedure returns.
+<div class="card card-flush reveal">
+  <div class="card-body">
+    {% if prescriptions %}
+    <div class="table-wrap">
+      <table class="table" id="rx-table" data-enhance>
+        <thead><tr><th data-sort>#</th><th data-sort>Date</th><th data-sort>Patient</th><th>Drugs</th><th data-sort>Prescriber</th><th>Safety</th><th data-sort>Status</th><th></th></tr></thead>
+        <tbody>
+          {% for p in prescriptions %}
+          {% set flags = [] %}{% for item in p.items %}{% for alert in item.safety_alerts %}{% set _ = flags.append(alert) %}{% endfor %}{% endfor %}
+          <tr data-href="{{ url_for('pharmacy.detail', prescription_id=p.id) }}">
+            <td class="mono">#{{ p.id }}</td>
+            <td class="mono" data-value="{{ p.date }}">{{ p.date|d }}</td>
+            <td>{{ ui.person(p.patient.name if p.patient else '—', p.patientID) }}</td>
+            <td>{% for item in p.items %}<span class="tag">{{ item.drug.name if item.drug else '?' }}{% if item.quantity %} × {{ item.quantity }}{% endif %}</span> {% else %}<span class="faint">no items</span>{% endfor %}</td>
+            <td>{{ p.employee.name if p.employee else '—' }}</td>
+            <td>{% if flags %}{{ ui.pill('Severe' if flags|selectattr('severity', 'equalto', 'Severe')|list else 'Moderate', flags|length ~ ' flag' ~ ('s' if flags|length != 1)) }}{% else %}<span class="faint small">clear</span>{% endif %}</td>
+            <td>{{ ui.pill(p.status) }}</td>
+            <td class="actions"><a class="btn btn-ghost btn-xs" href="{{ url_for('pharmacy.detail', prescription_id=p.id) }}">{{ 'Dispense' if p.status == 'Pending' else 'View' }} {{ ui.icon("arrow-right") }}</a></td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    {{ ui.pager(pagination, 'pharmacy.index') }}
+    {% else %}
+      {{ ui.empty("Queue is empty", "No prescriptions with this status.", "pill") }}
+    {% endif %}
+  </div>
 </div>
 {% endblock %}

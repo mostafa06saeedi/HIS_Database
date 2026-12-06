@@ -58,6 +58,19 @@ class Employee(db.Model):
             return "Admin Staff"
         return "Unassigned"
 
+    @property
+    def profile_detail(self):
+        """The subtype-specific attribute (specialty, grade, admin role)."""
+        if self.doctor_profile:
+            return self.doctor_profile.specialization or self.specialization
+        if self.surgeon_profile:
+            return self.surgeon_profile.surgicalSpecialty
+        if self.nurse_profile:
+            return self.nurse_profile.grade
+        if self.adminstaff_profile:
+            return (self.adminstaff_profile.role or "").replace("_", " ").title() or None
+        return self.specialization
+
 
 class Doctor(db.Model):
     __tablename__ = "doctor"

@@ -1,0 +1,50 @@
+{% import "shared/macros.html" as ui %}
+<!DOCTYPE html>
+<html lang="en" data-theme="light">
+<head>
+  <meta charset="UTF-8">
+  <title>Invoice #{{ invoice.id }} · {{ hospital_name }}</title>
+  <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=Inter:wght@400;600;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/app.css') }}">
+  <style>
+    body { background: #fff; }
+    .sheet { max-width: 820px; margin: 30px auto; padding: 40px 46px; border: 1px solid #e5e7eb; border-radius: 18px; }
+    .head { display: flex; justify-content: space-between; align-items: flex-start; gap: 20px; }
+    .table th { background: #f6f8fb; }
+    @media print { .sheet { border: 0; margin: 0; padding: 0; } .no-print { display: none; } }
+  </style>
+</head>
+<body>
+  <div class="sheet">
+    <div class="head">
+      <div class="row">
+        <span class="brand-mark"><svg viewBox="0 0 24 24"><path d="M2 12h4l2-5 3 10 3-8 2 3h6"/></svg></span>
+        <div><div class="strong" style="font-size:18px">{{ hospital_name }}</div><div class="small dim">Hospital Information System</div></div>
+      </div>
+      <div class="text-right">
+        <div style="font-size:26px;font-weight:800;letter-spacing:-0.03em">INVOICE</div>
+        <div class="mono">#{{ '%06d'|format(invoice.id) }}</div>
+        <div class="small dim">{{ invoice.date|d }}</div>
+      </div>
+    </div>
+    <div class="divider"></div>
+    <div class="grid grid-2">
+      <div><div class="kv-label">Billed to</div><div class="strong">{{ invoice.patient.name if invoice.patient else '—' }}</div><div class="small dim">{{ invoice.patientID }}<br>{{ invoice.patient.address if invoice.patient and invoice.patient.address else '' }}</div></div>
+      <div class="text-right"><div class="kv-label">Coverage</div><div class="strong">{{ invoice.insurance.name if invoice.insurance else 'Self-pay' }}</div><div class="small dim">{{ ('Admission #' ~ invoice.admissionID) if invoice.admissionID else ('Appointment #' ~ invoice.appointmentID) }}</div></div>
+    </div>
+    <table class="table mt-3">
+      <thead><tr><th>Item</th><th>Type</th><th class="text-right">Amount</th></tr></thead>
+      <tbody>{% for line in invoice.items %}<tr><td>{{ line.item }}<div class="cell-sub">{{ line.description or '' }}</div></td><td>{{ line.type or '' }}</td><td class="mono text-right">{{ line.amount|money(2) }}</td></tr>{% endfor %}</tbody>
+    </table>
+    <div style="max-width:320px;margin-left:auto" class="mt-2">
+      <div class="invoice-total"><span class="dim">Subtotal</span><span class="mono">{{ invoice.total_amount|money(2) }}</span></div>
+      <div class="invoice-total"><span class="dim">Insurance</span><span class="mono">− {{ invoice.insuranceAmount|money(2) }}</span></div>
+      <div class="invoice-total"><span class="dim">Paid</span><span class="mono">− {{ invoice.paidAmount|money(2) }}</span></div>
+      <div class="invoice-total grand"><span>Balance due</span><span class="mono">{{ invoice.remaining_balance|money(2) }}</span></div>
+    </div>
+    <div class="divider"></div>
+    <div class="row-between small dim"><span>Status: <b>{{ invoice.status|status_label }}</b></span><span>Generated {{ now|dt }}</span></div>
+    <div class="no-print mt-3 text-center"><button class="btn" onclick="window.print()">{{ ui.icon("printer") }} Print / save as PDF</button></div>
+  </div>
+</body>
+</html>

@@ -1,0 +1,32 @@
+{% extends "shared/base.html" %}
+{% import "shared/macros.html" as ui %}
+{% block title %}Search{% endblock %}
+
+{% block content %}
+{% set page_title %}{% if term %}Results for <span class="grad">“{{ term }}”</span>{% else %}Search{% endif %}{% endset %}
+{{ ui.page_header("Global search", page_title, "Patients, staff, drugs and devices. Tip: press <kbd>Ctrl</kbd> <kbd>K</kbd> or <kbd>/</kbd> anywhere for instant search.") }}
+
+<form class="toolbar" method="get">
+  <div class="search-box" style="flex:1;max-width:520px">{{ ui.icon("search", "i-sm") }}<input class="input" type="search" name="q" value="{{ term }}" placeholder="Search…" autofocus></div>
+  <button class="btn" type="submit">Search</button>
+</form>
+
+{% if groups %}
+<div class="grid grid-2">
+  {% for group in groups %}
+  <div class="card reveal">
+    <div class="card-head"><h3 class="card-title">{{ group.title }} <span class="tag">{{ group["items"]|length }}</span></h3></div>
+    <div class="card-body">
+      <ul class="list">
+        {% for item in group["items"] %}
+        <a class="list-item" href="{{ item.url }}"><span class="feed-icon t-cyan">{{ ui.icon(item.icon) }}</span><div class="grow"><div class="t">{{ item.title }}</div><div class="m">{{ item.meta }}</div></div>{{ ui.icon("chevron-right", "i-sm") }}</a>
+        {% endfor %}
+      </ul>
+    </div>
+  </div>
+  {% endfor %}
+</div>
+{% elif term %}
+<div class="card">{{ ui.empty("No matches", "Try a name, a national ID, a drug or a MAC address.", "search") }}</div>
+{% endif %}
+{% endblock %}

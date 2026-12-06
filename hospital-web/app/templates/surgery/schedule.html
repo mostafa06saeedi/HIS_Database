@@ -1,0 +1,27 @@
+{% extends "shared/base.html" %}
+{% import "shared/macros.html" as ui %}
+{% block title %}Schedule surgery{% endblock %}
+
+{% block content %}
+{{ ui.page_header("Phase 2 · §4 Resource Optimization", "Schedule a <span class='grad'>surgery</span>", "sp_ScheduleSurgery — the room is only blocked once the surgery actually starts, so utilisation reflects real theatre time.") }}
+
+<div class="card form-card reveal">
+  <div class="card-body">
+    <form method="post" novalidate>
+      {{ form.hidden_tag() }}
+      <div class="form-grid">
+        {{ ui.field(form.patientID) }}
+        {{ ui.field(form.admissionID) }}
+        {{ ui.field(form.procedureName, "full", attrs={"placeholder": "e.g. Laparoscopic cholecystectomy"}) }}
+        {{ ui.field(form.operatingRoomID) }}
+        {{ ui.field(form.surgeonID) }}
+        {{ ui.field(form.scheduledStart) }}
+      </div>
+      <div class="form-actions">
+        <a class="btn btn-ghost" href="{{ url_for('surgery.index') }}">Cancel</a>
+        <button class="btn" type="submit">{{ ui.icon("calendar-plus") }} Schedule</button>
+      </div>
+    </form>
+  </div>
+</div>
+{% endblock %}

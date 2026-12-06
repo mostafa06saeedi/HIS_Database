@@ -1,0 +1,87 @@
+{% extends "shared/base.html" %}
+{% import "shared/macros.html" as ui %}
+{% block title %}Invoice #{{ invoice.id }}{% endblock %}
+
+{% block content %}
+{% call ui.page_header("Invoice #" ~ invoice.id, (invoice.patient.name|e) if invoice.patient else "Invoice", "Issued " ~ (invoice.date|d) ~ " · " ~ (("admission #" ~ invoice.admissionID) if invoice.admissionID else ("appointment #" ~ invoice.appointmentID)) ~ " · " ~ ((invoice.insurance.name|e) if invoice.insurance else "no insurance")) %}
+  <a class="btn btn-ghost" href="{{ url_for('financial.print_view', invoice_id=invoice.id) }}" target="_blank">{{ ui.icon("printer") }} Print</a>
+  {% if invoice.patient and current_user.can('patients') %}<a class="btn btn-ghost" href="{{ url_for('patients.detail', national_id=invoice.patientID, _anchor='billing') }}">{{ ui.icon("user") }} Patient</a>{% endif %}
+  {{ ui.pill(invoice.status) }}
+{% endcall %}
+
+<div class="grid grid-4 mb-3">
+  {{ ui.kpi("Total", invoice.total_amount|money(2), "receipt", "cyan", invoice.items|length ~ " line item(s)") }}
+  {{ ui.kpi("Insurance share", invoice.insuranceAmount|money(2), "shield", "violet", (invoice.patient.insurance.coveragepercent|int ~ "% coverage") if invoice.patient and invoice.patient.insurance and invoice.patient.insurance.isActive else "no active plan") }}
+  {{ ui.kpi("Patient share", invoice.patientAmount|money(2), "user", "info", "what the patient owes") }}
+  {{ ui.kpi("Balance due", invoice.remaining_balance|money(2), "wallet", "good" if not invoice.remaining_balance else "critical", invoice.paidAmount|money(2) ~ " paid so far") }}
+</div>
+
+<div class="grid grid-main">
+  <div class="stack">
+    <div class="card card-flush reveal">
+      <div class="card-head"><div><h3 class="card-title">{{ ui.icon("list") }} Line items</h3><p class="card-sub">invoiceitem</p></div></div>
+      <div class="card-body mt-1">
+        {% if invoice.items %}
+        <div class="table-wrap"><table class="table">
+          <thead><tr><th>Item</th><th>Type</th><th>Description</th><th class="text-right">Amount</th><th></th></tr></thead>
+          <tbody>
+            {% for line in invoice.items %}
+            <tr><td class="cell-main">{{ line.item }}</td><td><span class="tag">{{ line.type or '—' }}</span></td><td class="dim">{{ line.description or '—' }}</td><td class="mono text-right">{{ line.amount|money(2) }}</td>
+              <td class="actions">{% if invoice.status != 'Paid' %}{{ ui.action(url_for('financial.remove_item', item_id=line.id), "", "trash", "btn btn-ghost btn-xs", confirm="Remove '" ~ line.item ~ "' from the invoice?", confirm_label="Remove", danger=True) }}{% endif %}</td></tr>
+            {% endfor %}
+          </tbody>
+        </table></div>
+        {% else %}{{ ui.empty("No line items yet", "Add services, room charges, drugs or procedures.", "list") }}{% endif %}
+        <div class="card-pad" style="border-top:1px solid var(--border)">
+          <div class="invoice-total"><span class="dim">Subtotal</span><span class="mono">{{ invoice.total_amount|money(2) }}</span></div>
+          <div class="invoice-total"><span class="dim">Insurance</span><span class="mono">− {{ invoice.insuranceAmount|money(2) }}</span></div>
+          <div class="invoice-total"><span class="dim">Paid</span><span class="mono">− {{ invoice.paidAmount|money(2) }}</span></div>
+          <div class="invoice-total grand"><span>Balance due</span><span class="mono">{{ invoice.remaining_balance|money(2) }}</span></div>
+        </div>
+      </div>
+    </div>
+
+    <div class="card reveal">
+      <div class="card-head"><div><h3 class="card-title">{{ ui.icon("wallet") }} Payments</h3><p class="card-sub">payment ledger — separate from the bill itself</p></div></div>
+      <div class="card-body">
+        {% if invoice.payments %}
+        <ul class="timeline">
+          {% for p in invoice.payments|sort(attribute='date', reverse=True) %}
+          <li class="tl-item"><span class="tl-icon t-good">{{ ui.icon("wallet") }}</span>
+            <div class="tl-body"><div class="tl-title">{{ p.amount|money(2) }} · {{ p.type }}</div><div class="tl-meta">{{ p.payment_method.type if p.payment_method else 'method not recorded' }}</div></div>
+            <span class="tl-when">{{ p.date|dt }}</span></li>
+          {% endfor %}
+        </ul>
+        {% else %}{{ ui.empty("No payments yet", "", "wallet") }}{% endif %}
+      </div>
+    </div>
+  </div>
+
+  <div class="stack">
+    <div class="card reveal">
+      <div class="card-head"><div><h3 class="card-title">{{ ui.icon("plus") }} Add line item</h3><p class="card-sub">sp_AddInvoiceItem</p></div></div>
+      <div class="card-body">
+        <form method="post" action="{{ url_for('financial.add_item', invoice_id=invoice.id) }}" novalidate>
+          {{ item_form.hidden_tag() }}
+          {{ ui.field(item_form.item, attrs={"placeholder": "e.g. Room charge (per day)"}) }}
+          <div class="form-grid">{{ ui.field(item_form.type) }}{{ ui.field(item_form.amount, attrs={"step": "0.01", "min": "0.01"}) }}</div>
+          {{ ui.field(item_form.description) }}
+          <button class="btn btn-sm btn-soft btn-block" type="submit">{{ ui.icon("plus") }} Add item</button>
+        </form>
+      </div>
+    </div>
+    <div class="card glow reveal">
+      <div class="card-head"><div><h3 class="card-title">{{ ui.icon("credit-card") }} Record payment</h3><p class="card-sub">sp_RecordPayment</p></div></div>
+      <div class="card-body">
+        <form method="post" action="{{ url_for('financial.record_payment', invoice_id=invoice.id) }}" novalidate data-confirm="Record this payment against invoice #{{ invoice.id }}?" data-confirm-label="Record payment">
+          {{ payment_form.hidden_tag() }}
+          {{ ui.field(payment_form.amount, attrs={"step": "0.01", "min": "0.01"}) }}
+          <div class="form-grid">{{ ui.field(payment_form.paymentmethodID) }}{{ ui.field(payment_form.type) }}</div>
+          <button class="btn btn-block" type="submit">{{ ui.icon("check") }} Record payment</button>
+        </form>
+        <p class="xs faint mt-2 mb-0">Status becomes <b>Paid</b> once payments reach the invoice total (trigger rule) — record the insurer's share as a payment too.</p>
+      </div>
+    </div>
+  </div>
+</div>
+{% endblock %}
