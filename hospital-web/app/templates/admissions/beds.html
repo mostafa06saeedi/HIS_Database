@@ -3,57 +3,53 @@
 {% block title %}Bed board{% endblock %}
 
 {% block content %}
-{% call ui.page_header("Module 3 · Hospital Resources", "Live <span class='grad'>bed board</span>", "Every bed in every department. Free beds open the admission form; occupied beds open the stay. Hover a bed for details.") %}
-  <a class="btn btn-ghost" href="{{ url_for('admissions.index') }}">{{ ui.icon("list") }} Admissions list</a>
-  <a class="btn" href="{{ url_for('admissions.create') }}">{{ ui.icon("plus") }} Admit patient</a>
+{% call ui.header("Bed board", beds.occupied ~ " occupied, " ~ beds.reserved ~ " reserved, " ~ beds.free ~ " free (" ~ beds.occupancy ~ "% occupancy)") %}
+  <a class="btn" href="{{ url_for('admissions.index') }}">Admissions</a>
+  <a class="btn primary" href="{{ url_for('admissions.create') }}">Admit patient</a>
 {% endcall %}
 
-<div class="card card-pad mb-3 reveal">
-  <div class="row wrap" style="gap:28px">
-    <div class="ring" style="--p: {{ beds.occupancy }}; --c: var(--{{ 'critical' if beds.occupancy >= 85 else 'warn' if beds.occupancy >= 65 else 'good' }})"><div><b>{{ beds.occupancy }}%</b><small>occupied</small></div></div>
-    <div class="grow">
-      <div class="progress-stack" style="height:14px">
-        <span style="width: {{ (100 * beds.occupied / beds.total) if beds.total else 0 }}%; background: var(--critical)"></span>
-        <span style="width: {{ (100 * beds.reserved / beds.total) if beds.total else 0 }}%; background: var(--warn)"></span>
-        <span style="width: {{ (100 * beds.free / beds.total) if beds.total else 0 }}%; background: var(--good)"></span>
-      </div>
-      <div class="legend mt-2">
-        <span><i class="dot dot-critical"></i>{{ beds.occupied }} occupied</span>
-        <span><i class="dot dot-warn"></i>{{ beds.reserved }} reserved</span>
-        <span><i class="dot dot-good"></i>{{ beds.free }} free</span>
-        <span class="faint">{{ beds.total }} beds in {{ board|length }} departments</span>
-      </div>
+<div class="box">
+  <div class="box-head">
+    <div class="legend">
+      <span><i style="background:var(--ok)"></i>Free</span>
+      <span><i style="background:var(--warn)"></i>Reserved</span>
+      <span><i style="background:var(--bad)"></i>Occupied</span>
     </div>
+    <span class="small muted hide-sm">Click a free bed to admit a patient to it.</span>
   </div>
-</div>
-
-<div class="grid grid-2">
-  {% for ward in board %}
-  <div class="card reveal">
-    <div class="card-head">
-      <div><h3 class="card-title">{{ ui.icon("building") }} {{ ward.department.name }}</h3><p class="card-sub">{{ ward.department.type or 'Department' }} · {{ ward.occupied }}/{{ ward.total }} occupied</p></div>
-      <span class="pill pill-{{ 'critical' if ward.occupancy >= 85 else 'warn' if ward.occupancy >= 65 else 'good' }}">{{ ward.occupancy }}%</span>
-    </div>
-    <div class="card-body">
-      <div class="bed-grid">
+  <div class="box-body">
+    {% for ward in board %}
+    <div class="ward">
+      <div class="ward-head"><b>{{ ward.department.name }}</b><span class="muted">{{ ward.occupied }} of {{ ward.total }} occupied</span></div>
+      <div class="beds">
         {% for cell in ward.cells %}
         {% set adm = cell.admission %}
-        <a class="bed bed-{{ (cell.bed.status or 'Free')|lower }}"
-           href="{{ url_for('admissions.detail', admission_id=adm.id) if adm else (url_for('admissions.create', bed=cell.bed.id) if cell.bed.status == 'Free' else '#') }}"
-           data-tip="Bed {{ cell.bed.id }} · Room {{ cell.bed.room or '—' }}
-{% if adm and adm.patient %}{{ adm.patient.name }} ({{ adm.patient.age }}y)
-{{ adm.reason or 'Admitted' }}
-Day {{ adm.length_of_stay_days or 0 }} · {{ adm.employee.name if adm.employee else 'no physician' }}{% else %}{{ cell.bed.status }}{% if cell.bed.status == 'Free' %} — click to admit{% endif %}{% endif %}">
-          <span class="bed-top"><span>#{{ cell.bed.id }}</span>{{ ui.icon("bed") }}</span>
-          <span class="bed-who">{{ adm.patient.name if adm and adm.patient else (cell.bed.status or 'Free') }}</span>
-          <span class="bed-room">Room {{ cell.bed.room or '—' }}{% if adm %} · d{{ adm.length_of_stay_days or 0 }}{% endif %}</span>
+        {% set status = cell.bed.status or 'Free' %}
+        {% if adm %}
+        <a class="bed {{ status|lower }}" href="{{ url_for('admissions.detail', admission_id=adm.id) }}" title="{{ adm.patient.name if adm.patient else '' }}, {{ adm.reason or 'admitted' }}, {{ adm.employee.name if adm.employee else 'no doctor assigned' }}">
+          <b>Bed {{ cell.bed.id }}</b>
+          <span>{{ adm.patient.name if adm.patient else 'Occupied' }}</span>
+          <span>Room {{ cell.bed.room or '-' }}, day {{ adm.length_of_stay_days or 0 }}</span>
         </a>
+        {% elif status == 'Free' %}
+        <a class="bed free" href="{{ url_for('admissions.create', bed=cell.bed.id) }}">
+          <b>Bed {{ cell.bed.id }}</b>
+          <span>Free</span>
+          <span>Room {{ cell.bed.room or '-' }}</span>
+        </a>
+        {% else %}
+        <div class="bed {{ status|lower }}">
+          <b>Bed {{ cell.bed.id }}</b>
+          <span>{{ status }}</span>
+          <span>Room {{ cell.bed.room or '-' }}</span>
+        </div>
+        {% endif %}
         {% endfor %}
       </div>
     </div>
+    {% else %}
+    {{ ui.empty("No beds in the database.") }}
+    {% endfor %}
   </div>
-  {% else %}
-  <div class="card span-all">{{ ui.empty("No beds registered", "Add beds to the database to populate the board.", "bed") }}</div>
-  {% endfor %}
 </div>
 {% endblock %}

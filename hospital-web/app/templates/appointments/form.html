@@ -3,37 +3,26 @@
 {% block title %}Book appointment{% endblock %}
 
 {% block content %}
-{{ ui.page_header("Module 2 · Appointments", "Book an <span class='grad'>appointment</span>", "Mirrors sp_BookAppointment — the database refuses a second booking for the same doctor at the same date and time (trg_appointment_prevent_conflict).") }}
+{{ ui.header("Book appointment") }}
 
-<div class="grid grid-main">
-  <div class="card reveal">
-    <div class="card-body">
-      <form method="post" novalidate>
-        {{ form.hidden_tag() }}
-        {{ ui.field(form.patientID) }}
-        <div class="form-grid">
-          {{ ui.field(form.departmentID) }}
-          {{ ui.field(form.employeeID) }}
-          {{ ui.field(form.date, attrs={"min": now.strftime('%Y-%m-%d')}) }}
-          {{ ui.field(form.time) }}
-        </div>
-        {{ ui.field(form.appointment_type) }}
-        <div class="form-actions">
-          <a class="btn btn-ghost" href="{{ url_for('appointments.index') }}">Cancel</a>
-          <button class="btn" type="submit">{{ ui.icon("calendar-plus") }} Confirm booking</button>
-        </div>
-      </form>
-    </div>
-  </div>
-  <div class="stack">
-    <div class="card card-pad reveal">
-      <p class="section-title">How booking works</p>
-      <ul class="feed">
-        <li class="feed-item"><span class="feed-icon t-cyan">{{ ui.icon("calendar") }}</span><div class="feed-body"><div class="feed-title">Status starts as Scheduled</div><div class="feed-meta">DF_appointment_status default</div></div></li>
-        <li class="feed-item"><span class="feed-icon t-warn">{{ ui.icon("shield") }}</span><div class="feed-body"><div class="feed-title">Double-booking blocked</div><div class="feed-meta">INSTEAD OF INSERT trigger checks the doctor's slot</div></div></li>
-        <li class="feed-item"><span class="feed-icon t-good">{{ ui.icon("clock") }}</span><div class="feed-body"><div class="feed-title">Wait time measured on the day</div><div class="feed-meta">Check-in and visit start feed fn_CalculateWaitMinutes</div></div></li>
-      </ul>
-    </div>
+<div class="box form">
+  <div class="box-body">
+    <form method="post" novalidate>
+      {{ form.hidden_tag() }}
+      {{ ui.field(form.patientID) }}
+      <div class="form-row">
+        {{ ui.field(form.departmentID) }}
+        {{ ui.field(form.employeeID) }}
+        {{ ui.field(form.date, attrs={"min": now.strftime('%Y-%m-%d')}) }}
+        {{ ui.field(form.time) }}
+      </div>
+      {{ ui.field(form.appointment_type) }}
+      <p class="note">A doctor can't have two appointments at the same date and time.</p>
+      <div class="form-actions">
+        <button class="btn primary" type="submit">Book</button>
+        <a class="btn" href="{{ url_for('appointments.index') }}">Cancel</a>
+      </div>
+    </form>
   </div>
 </div>
 {% endblock %}

@@ -1,52 +1,67 @@
-"""Phase 2 §4 — operating rooms and surgery scheduling."""
+"""Operating rooms and surgery scheduling."""
 from datetime import datetime, timedelta
 
 from flask import flash, redirect, render_template, request, url_for
+from sqlalchemy.orm import joinedload
 
 from app.blueprints.common import active_admission_choices, patient_choices, redirect_back, surgeon_choices
 from app.blueprints.surgery import bp
 from app.blueprints.surgery.forms import ScheduleSurgeryForm
 from app.extensions import db
-from app.models import OperatingRoom, SurgeryRecord
+from app.models import OperatingRoom, Surgeon, SurgeryRecord
 from app.services import ops
 
 
 @bp.route("/")
 def index():
-    """vw_OperatingRoomStatus + chronological surgery list."""
-    rooms = OperatingRoom.query.order_by(OperatingRoom.id).all()
-    live = {s.operatingRoomID: s for s in SurgeryRecord.query.filter(SurgeryRecord.status == "InProgress")}
+    """Operating room board (vw_OperatingRoomStatus) and the surgery list."""
+    with_people = (
+        joinedload(SurgeryRecord.patient),
+        joinedload(SurgeryRecord.surgeon).joinedload(Surgeon.employee),
+    )
+    rooms = OperatingRoom.query.options(joinedload(OperatingRoom.department)).order_by(OperatingRoom.id).all()
+    live = {
+        s.operatingRoomID: s
+        for s in SurgeryRecord.query.options(*with_people).filter(SurgeryRecord.status == "InProgress")
+    }
     next_up = {}
-    for surgery in SurgeryRecord.query.filter(SurgeryRecord.status == "Scheduled").order_by(SurgeryRecord.scheduledStart):
+    upcoming = (
+        SurgeryRecord.query.options(*with_people)
+        .filter(SurgeryRecord.status == "Scheduled")
+        .order_by(SurgeryRecord.scheduledStart)
+    )
+    for surgery in upcoming:
         next_up.setdefault(surgery.operatingRoomID, surgery)
     board = [{"room": r, "surgery": live.get(r.id), "next": next_up.get(r.id)} for r in rooms]
 
     status_filter = request.args.get("status", "upcoming")
-    query = SurgeryRecord.query
+    query = SurgeryRecord.query.options(*with_people, joinedload(SurgeryRecord.operating_room))
     if status_filter == "upcoming":
         query = query.filter(SurgeryRecord.status.in_(["Scheduled", "InProgress"])).order_by(SurgeryRecord.scheduledStart)
     else:
         query = query.order_by(SurgeryRecord.scheduledStart.desc())
     surgeries = query.all()
 
-    completed = SurgeryRecord.query.filter(SurgeryRecord.status == "Completed").all()
-    durations = [s.duration_minutes for s in completed if s.duration_minutes is not None]
+    durations = [
+        s.duration_minutes
+        for s in SurgeryRecord.query.filter(SurgeryRecord.status == "Completed")
+        if s.duration_minutes is not None
+    ]
+    # share of the last 30 days each room was in use (fn_GetORUtilizationPercent)
     since = datetime.now() - timedelta(days=30)
-    utilization = []
-    for room in rooms:
-        minutes = sum(
-            s.duration_minutes or 0
-            for s in room.surgeries
-            if s.actualStart and s.actualEnd and s.actualStart >= since
-        )
-        utilization.append({"room": room, "percent": round(100.0 * minutes / (30 * 24 * 60), 1)})
+    used_minutes = {}
+    finished = SurgeryRecord.query.filter(
+        SurgeryRecord.actualStart >= since, SurgeryRecord.actualEnd.isnot(None)
+    )
+    for s in finished:
+        used_minutes[s.operatingRoomID] = used_minutes.get(s.operatingRoomID, 0) + (s.duration_minutes or 0)
+    utilization = {room_id: round(100.0 * minutes / (30 * 24 * 60), 1) for room_id, minutes in used_minutes.items()}
     return render_template(
         "surgery/index.html",
         board=board,
         surgeries=surgeries,
         status_filter=status_filter,
         stats={
-            "completed": len(completed),
             "avg_duration": round(sum(durations) / len(durations)) if durations else None,
             "scheduled": SurgeryRecord.query.filter(SurgeryRecord.status == "Scheduled").count(),
             "live": len(live),
@@ -59,12 +74,12 @@ def index():
 def schedule():
     form = ScheduleSurgeryForm()
     form.operatingRoomID.choices = [
-        (r.id, f"{r.roomNumber or r.id} · {r.department.name if r.department else '—'} ({r.status})")
-        for r in OperatingRoom.query.order_by(OperatingRoom.id).all()
+        (r.id, f"{r.roomNumber or r.id}, {r.department.name if r.department else '-'} ({r.status})")
+        for r in OperatingRoom.query.options(joinedload(OperatingRoom.department)).order_by(OperatingRoom.id)
     ]
-    form.patientID.choices = patient_choices(blank="— select patient —")
-    form.admissionID.choices = active_admission_choices(blank="— none —")
-    form.surgeonID.choices = surgeon_choices(blank="— unassigned —")
+    form.patientID.choices = patient_choices(blank="Select a patient")
+    form.admissionID.choices = active_admission_choices(blank="None")
+    form.surgeonID.choices = surgeon_choices(blank="Not assigned")
     if request.method == "GET":
         form.scheduledStart.data = (datetime.now() + timedelta(days=1)).replace(hour=8, minute=0, second=0, microsecond=0)
         if request.args.get("patient"):
@@ -102,13 +117,13 @@ def _transition(surgery_id, operation, message):
 
 @bp.route("/<int:surgery_id>/start", methods=["POST"])
 def start(surgery_id):
-    """sp_StartSurgery — the OR must be Free; trg_surgeryrecord_or_status occupies it."""
+    """sp_StartSurgery - the OR must be Free; trg_surgeryrecord_or_status occupies it."""
     return _transition(surgery_id, ops.start_surgery, "Surgery #{id} started.")
 
 
 @bp.route("/<int:surgery_id>/complete", methods=["POST"])
 def complete(surgery_id):
-    """sp_CompleteSurgery — frees the OR again."""
+    """sp_CompleteSurgery - frees the OR again."""
     return _transition(surgery_id, ops.complete_surgery, "Surgery #{id} completed.")
 
 

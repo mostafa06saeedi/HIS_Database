@@ -1,9 +1,9 @@
 """
-Phase 2 — Analysis & Smart Features (تحلیل و هوشمندسازی)
+Phase 2 - Analysis & Smart Features (تحلیل و هوشمندسازی)
 Mirrors: treatmentoutcome, followup, operatingroom, surgeryrecord,
          patientallergy, prescriptionsafetyalert, dailydepartmentstats
 
-This module is purely additive on top of Phase 1's models — see
+This module is purely additive on top of Phase 1's models - see
 phase2_schemas.sql. Nothing here redefines a Phase 1 table; [appointment]
 only gained three nullable columns, added directly in models/clinical.py.
 """
@@ -11,7 +11,7 @@ from app.extensions import db
 
 
 class TreatmentOutcome(db.Model):
-    """§1 — Treatment/outcome tracking, one row per evaluation of a
+    """§1 - Treatment/outcome tracking, one row per evaluation of a
     diagnosed condition (Recovered/Improved/Unchanged/Worsened/Relapsed/
     Deceased/ReferredOut). Powers vw_TreatmentEffectiveness."""
     __tablename__ = "treatmentoutcome"
@@ -30,7 +30,7 @@ class TreatmentOutcome(db.Model):
 
 
 class FollowUp(db.Model):
-    """§2 — Patient follow-up / treatment monitoring over time."""
+    """§2 - Patient follow-up / treatment monitoring over time."""
     __tablename__ = "followup"
 
     id = db.Column(db.Integer, primary_key=True)
@@ -52,7 +52,7 @@ class FollowUp(db.Model):
 
 
 class OperatingRoom(db.Model):
-    """§4 — Resource optimization: operating rooms as a bookable resource."""
+    """§4 - Resource optimization: operating rooms as a bookable resource."""
     __tablename__ = "operatingroom"
 
     id = db.Column(db.Integer, primary_key=True)
@@ -65,7 +65,7 @@ class OperatingRoom(db.Model):
 
 
 class SurgeryRecord(db.Model):
-    """§4 — A single scheduled/performed surgery, timed for OR-utilization
+    """§4 - A single scheduled/performed surgery, timed for OR-utilization
     reporting (fn_GetORUtilizationPercent)."""
     __tablename__ = "surgeryrecord"
     __table_args__ = {"implicit_returning": False}  # trg_surgeryrecord_or_status
@@ -102,7 +102,7 @@ class SurgeryRecord(db.Model):
 
 
 class PatientAllergy(db.Model):
-    """§5 — Recorded patient allergies (catalogued drug or free-text
+    """§5 - Recorded patient allergies (catalogued drug or free-text
     substance). Checked live by trg_prescriptionitem_safety_check."""
     __tablename__ = "patientallergy"
 
@@ -119,7 +119,7 @@ class PatientAllergy(db.Model):
 
 
 class PrescriptionSafetyAlert(db.Model):
-    """§5 — Interaction/allergy alerts logged by
+    """§5 - Interaction/allergy alerts logged by
     trg_prescriptionitem_safety_check. Powers vw_PendingSafetyAlerts."""
     __tablename__ = "prescriptionsafetyalert"
 
@@ -139,7 +139,7 @@ class PrescriptionSafetyAlert(db.Model):
 
 
 class DailyDepartmentStats(db.Model):
-    """§6 — Pre-computed daily snapshot per department (aggregated table),
+    """§6 - Pre-computed daily snapshot per department (aggregated table),
     rebuilt by sp_RefreshDailyDepartmentStats so dashboards don't re-scan
     admission/appointment directly."""
     __tablename__ = "dailydepartmentstats"

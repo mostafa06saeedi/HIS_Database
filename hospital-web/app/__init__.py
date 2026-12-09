@@ -21,7 +21,7 @@ BLUEPRINTS = [
     ("financial", "/financial"),
     ("staff", "/staff"),
     ("iot", "/iot"),
-    # Phase 2 — analytics & smart care
+    # Phase 2 - analytics & smart care
     ("followups", "/followups"),
     ("surgery", "/surgery"),
     ("safety", "/safety"),
@@ -41,6 +41,8 @@ def create_app(config_class=Config):
 
     from app import ui
     ui.register(app)
+    # ?v=<newest static mtime> on every asset URL, so browsers can cache them for a week
+    app.jinja_env.globals["asset_version"] = _asset_version(app)
 
     with app.app_context():
         from app import models  # noqa: F401  (registers all mappers)
@@ -58,6 +60,16 @@ def create_app(config_class=Config):
     register_errors(app)
     register_cli(app)
     return app
+
+
+def _asset_version(app):
+    import os
+
+    newest = 0
+    for folder, _dirs, files in os.walk(app.static_folder):
+        for name in files:
+            newest = max(newest, int(os.path.getmtime(os.path.join(folder, name))))
+    return newest
 
 
 def register_blueprints(app):
@@ -82,20 +94,9 @@ def register_hooks(app):
             return g._badges
         badges = {}
         if g.get("user") is not None and g.user.is_staff:
-            from app.models import Prescription, Storage, SurgeryRecord
-            from app.models.inventory import LOW_STOCK_THRESHOLD
-            from app.services.analytics import open_alert_counts
+            from app.services.analytics import sidebar_counts
 
-            counts = open_alert_counts()
-            badges = {
-                "iot": counts["iot"],
-                "lab": counts["lab"],
-                "safety": counts["safety"],
-                "alerts_total": counts["total"],
-                "rx": Prescription.query.filter(Prescription.status == "Pending").count(),
-                "stock": Storage.query.filter(Storage.inventory < LOW_STOCK_THRESHOLD).count(),
-                "or": SurgeryRecord.query.filter(SurgeryRecord.status == "InProgress").count(),
-            }
+            badges = sidebar_counts()
         g._badges = badges
         return badges
 
@@ -126,7 +127,7 @@ def register_errors(app):
 
     @app.errorhandler(CSRFError)
     def csrf_error(_error):
-        flash("Your session expired before the form was sent — please try again.", "error")
+        flash("Your session expired. Please try again.", "error")
         return redirect(request.referrer or url_for("auth.login"))
 
     def render_error(code, title, message):
@@ -135,16 +136,16 @@ def register_errors(app):
 
     @app.errorhandler(403)
     def forbidden(_error):
-        return render_error(403, "No access", "Your role doesn't include this area of the console.")
+        return render_error(403, "No access", "Your account doesn't have access to this page.")
 
     @app.errorhandler(404)
     def not_found(_error):
-        return render_error(404, "Flatline", "We couldn't find that page — it may have been moved or never existed.")
+        return render_error(404, "Page not found", "That page doesn't exist.")
 
     @app.errorhandler(500)
     def server_error(_error):
         db.session.rollback()
-        return render_error(500, "Something went wrong", "The server hit an unexpected error. The incident was logged.")
+        return render_error(500, "Server error", "Something went wrong on our side. The error was logged.")
 
 
 def register_cli(app):

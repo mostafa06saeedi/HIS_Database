@@ -1,5 +1,5 @@
 """
-Patient self-service portal — the web counterpart of the vw_My* views
+Patient self-service portal - the web counterpart of the vw_My* views
 (vw_MyProfile, vw_MyAppointments, vw_MyLabResults, vw_MyPrescriptions,
 vw_MyInvoices). Every query is scoped to the signed-in patient, the same
 guarantee Row-Level Security gives a patient's own SQL login.
@@ -8,6 +8,7 @@ from datetime import date, datetime, timedelta
 
 from flask import abort, flash, g, redirect, render_template, request, url_for
 from flask_wtf import FlaskForm
+from sqlalchemy.orm import joinedload, selectinload
 from wtforms import DateField, SelectField
 from wtforms.validators import DataRequired
 
@@ -23,6 +24,7 @@ from app.models import (
     Patient,
     PatientAllergy,
     Prescription,
+    PrescriptionItem,
 )
 from app.services import ops
 
@@ -32,7 +34,7 @@ class PortalBookingForm(FlaskForm):
     employeeID = SelectField("Doctor", coerce=int, validators=[DataRequired()])
     date = DateField("Date", validators=[DataRequired()])
     time = SelectField("Time", validators=[DataRequired()])
-    appointment_type = SelectField("Visit type", choices=[("InPerson", "In person"), ("Online", "Online video visit")])
+    appointment_type = SelectField("Visit type", choices=[("InPerson", "In person"), ("Online", "Online (video call)")])
 
 
 def _me():
@@ -43,7 +45,8 @@ def _me():
 
 def _my_results(patient):
     return (
-        LabResult.query.join(LabImagingRequest, LabResult.LabimagingrequestID == LabImagingRequest.id)
+        LabResult.query.options(joinedload(LabResult.reference_range), joinedload(LabResult.request))
+        .join(LabImagingRequest, LabResult.LabimagingrequestID == LabImagingRequest.id)
         .outerjoin(Appointment, LabImagingRequest.appointmentID == Appointment.id)
         .outerjoin(Admission, LabImagingRequest.admissionID == Admission.id)
         .filter(db.or_(Appointment.patientID == patient.nationalID, Admission.patientID == patient.nationalID))
@@ -57,7 +60,8 @@ def index():
     patient = _me()
     today = date.today()
     upcoming = (
-        Appointment.query.filter(
+        Appointment.query.options(joinedload(Appointment.employee), joinedload(Appointment.department))
+        .filter(
             Appointment.patientID == patient.nationalID,
             Appointment.date >= today,
             Appointment.status.in_(["Scheduled", "Rescheduled"]),
@@ -67,7 +71,11 @@ def index():
     )
     invoices = Invoice.query.filter_by(patientID=patient.nationalID).all()
     prescriptions = (
-        Prescription.query.filter_by(patientID=patient.nationalID)
+        Prescription.query.options(
+            joinedload(Prescription.employee),
+            selectinload(Prescription.items).joinedload(PrescriptionItem.drug),
+        )
+        .filter_by(patientID=patient.nationalID)
         .order_by(Prescription.date.desc())
         .limit(4)
         .all()
@@ -90,7 +98,8 @@ def index():
 def appointments():
     patient = _me()
     rows = (
-        Appointment.query.filter_by(patientID=patient.nationalID)
+        Appointment.query.options(joinedload(Appointment.employee), joinedload(Appointment.department))
+        .filter_by(patientID=patient.nationalID)
         .order_by(Appointment.date.desc(), Appointment.time.desc())
         .all()
     )
@@ -125,7 +134,7 @@ def book():
         except ops.OperationError as exc:
             flash(str(exc), "error")
         else:
-            flash(f"Booked! Appointment #{appointment.id} on {appointment.date:%A %d %B} at {form.time.data}.", "success")
+            flash(f"Your appointment is booked for {appointment.date:%A %d %B} at {form.time.data}.", "success")
             return redirect(url_for("portal.appointments"))
     return render_template("portal/book.html", patient=patient, form=form)
 
@@ -155,7 +164,11 @@ def results():
 def prescriptions():
     patient = _me()
     rows = (
-        Prescription.query.filter_by(patientID=patient.nationalID)
+        Prescription.query.options(
+            joinedload(Prescription.employee),
+            selectinload(Prescription.items).joinedload(PrescriptionItem.drug),
+        )
+        .filter_by(patientID=patient.nationalID)
         .order_by(Prescription.date.desc(), Prescription.id.desc())
         .all()
     )

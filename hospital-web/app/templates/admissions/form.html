@@ -3,38 +3,28 @@
 {% block title %}Admit patient{% endblock %}
 
 {% block content %}
-{{ ui.page_header("Module 2 · Admissions", "Admit a <span class='grad'>patient</span>", "sp_AdmitPatient — only Free beds are offered, and the database rejects the insert if the bed was taken in the meantime.") }}
+{{ ui.header("Admit patient") }}
 
-<div class="grid grid-main">
-  <div class="card reveal">
-    <div class="card-body">
-      {% if form.bedID.choices %}
-      <form method="post" novalidate>
-        {{ form.hidden_tag() }}
-        {{ ui.field(form.patientID) }}
-        {{ ui.field(form.bedID, help=form.bedID.choices|length ~ " free bed(s) available right now.") }}
-        <div class="form-grid">
-          {{ ui.field(form.employeeID) }}
-          {{ ui.field(form.entrydate) }}
-        </div>
-        {{ ui.field(form.reason, attrs={"placeholder": "e.g. Community-acquired pneumonia"}) }}
-        <div class="form-actions">
-          <a class="btn btn-ghost" href="{{ url_for('admissions.index') }}">Cancel</a>
-          <button class="btn" type="submit">{{ ui.icon("bed") }} Admit patient</button>
-        </div>
-      </form>
-      {% else %}
-        {{ ui.empty("No free beds", "Discharge or transfer a patient to free a bed first.", "bed") }}
-      {% endif %}
-    </div>
-  </div>
-  <div class="card card-pad reveal">
-    <p class="section-title">What happens next</p>
-    <ul class="timeline">
-      <li class="tl-item"><span class="tl-icon t-cyan">{{ ui.icon("file") }}</span><div class="tl-body"><div class="tl-title">Admission row inserted</div><div class="tl-meta">patient · bed · physician · entry date</div></div></li>
-      <li class="tl-item"><span class="tl-icon t-critical">{{ ui.icon("bed") }}</span><div class="tl-body"><div class="tl-title">Bed flips to Occupied</div><div class="tl-meta">trg_admission_bed_occupy</div></div></li>
-      <li class="tl-item"><span class="tl-icon t-violet">{{ ui.icon("swap") }}</span><div class="tl-body"><div class="tl-title">Transfers &amp; discharge</div><div class="tl-meta">logged in patienttransfer, bed released on exit</div></div></li>
-    </ul>
+<div class="box form">
+  <div class="box-body">
+    {% if form.bedID.choices %}
+    <form method="post" novalidate>
+      {{ form.hidden_tag() }}
+      {{ ui.field(form.patientID) }}
+      {{ ui.field(form.bedID, help=form.bedID.choices|length ~ " free beds right now.") }}
+      <div class="form-row">
+        {{ ui.field(form.employeeID) }}
+        {{ ui.field(form.entrydate) }}
+      </div>
+      {{ ui.field(form.reason) }}
+      <div class="form-actions">
+        <button class="btn primary" type="submit">Admit</button>
+        <a class="btn" href="{{ url_for('admissions.index') }}">Cancel</a>
+      </div>
+    </form>
+    {% else %}
+    <p class="note">There are no free beds. Discharge or transfer a patient first.</p>
+    {% endif %}
   </div>
 </div>
 {% endblock %}

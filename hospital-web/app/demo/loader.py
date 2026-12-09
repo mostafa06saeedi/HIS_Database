@@ -9,7 +9,7 @@ prescription safety alerts and the daily department snapshot.
 
 The sample data's last recorded activity is the day before DEMO_ANCHOR.
 Every date is shifted by
-(today - DEMO_ANCHOR) so the dashboards always look "live" — except birth
+(today - DEMO_ANCHOR) so the dashboards always look "live" - except birth
 dates, which stay put so patient ages remain correct.
 """
 import logging
@@ -28,7 +28,7 @@ DEMO_ANCHOR = date(2026, 7, 8)
 SAMPLE_FILES = ("sample.sql", "phase2_sample.sql")
 UNSHIFTED_COLUMNS = {("patient", "datebirth")}
 # Columns that legitimately point into the future (bookings, schedules).
-# Every other date is an *event* and is clamped to "now" after shifting —
+# Every other date is an *event* and is clamped to "now" after shifting;
 # phase2_sample.sql was written ~10 days after sample.sql, so a few of its
 # events would otherwise land after today.
 FUTURE_OK_COLUMNS = {

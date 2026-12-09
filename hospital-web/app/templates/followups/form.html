@@ -1,28 +1,30 @@
 {% extends "shared/base.html" %}
 {% import "shared/macros.html" as ui %}
-{% block title %}Record follow-up{% endblock %}
+{% block title %}Add follow-up{% endblock %}
 
 {% block content %}
-{{ ui.page_header("Phase 2 · §2 Patient Follow-up", "Record a <span class='grad'>follow-up</span>", "sp_AddFollowUp — when the treatment plan changes, a description of the change is required.") }}
+{{ ui.header("Add follow-up") }}
 
-<div class="card form-card reveal">
-  <div class="card-body">
+<div class="box form">
+  <div class="box-body">
     <form method="post" novalidate>
       {{ form.hidden_tag() }}
-      <div class="form-grid">
+      <div class="form-row">
         {{ ui.field(form.patientID) }}
         {{ ui.field(form.employeeID) }}
-        {{ ui.field(form.doctordiagnosisID, "full") }}
+      </div>
+      {{ ui.field(form.doctordiagnosisID) }}
+      <div class="form-row">
         {{ ui.field(form.followUpDate) }}
         {{ ui.field(form.nextFollowUpDate) }}
-        {{ ui.field(form.newSymptoms, "full") }}
-        {{ ui.field(form.progressStatus) }}
       </div>
+      {{ ui.field(form.newSymptoms) }}
+      {{ ui.field(form.progressStatus) }}
       {{ ui.field(form.treatmentChanged) }}
-      {{ ui.field(form.changeDescription) }}
+      {{ ui.field(form.changeDescription, help="Required if the treatment changed.") }}
       <div class="form-actions">
-        <a class="btn btn-ghost" href="{{ url_for('followups.index') }}">Cancel</a>
-        <button class="btn" type="submit">{{ ui.icon("check") }} Save follow-up</button>
+        <button class="btn primary" type="submit">Save</button>
+        <a class="btn" href="{{ url_for('followups.index') }}">Cancel</a>
       </div>
     </form>
   </div>

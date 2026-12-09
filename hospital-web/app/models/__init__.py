@@ -1,6 +1,6 @@
 """
 Importing every model module here ensures all mappers are registered
-with SQLAlchemy's metadata before db.create_all() or any query runs —
+with SQLAlchemy's metadata before db.create_all() or any query runs;
 required because our relationships reference each other by string name
 across files (e.g. "Employee", "Patient").
 """

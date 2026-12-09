@@ -1,5 +1,5 @@
 """
-Module 6 — Pharmacy & Electronic Prescriptions
+Module 6 - Pharmacy & Electronic Prescriptions
 Mirrors: prescription, drug, prescriptionitem, druginteraction
 """
 from app.extensions import db
@@ -33,7 +33,7 @@ class Prescription(db.Model):
 
     @property
     def drug_names(self):
-        return ", ".join(item.drug.name for item in self.items if item.drug) or "—"
+        return ", ".join(item.drug.name for item in self.items if item.drug) or "-"
 
 
 class PrescriptionItem(db.Model):
@@ -50,14 +50,14 @@ class PrescriptionItem(db.Model):
     prescription = db.relationship("Prescription", back_populates="items")
     drug = db.relationship("Drug")
 
-    # Phase 2 (§5 — clinical decision support: interaction/allergy alerts)
+    # Phase 2 (§5 - clinical decision support: interaction/allergy alerts)
     safety_alerts = db.relationship("PrescriptionSafetyAlert", back_populates="item")
 
 
 class DrugInteraction(db.Model):
     """Matches the real schema: drugID1/drugID2, severity Minor|Moderate|Severe.
     A generated pair (drugPairLow, drugPairHigh) + unique index in the DB
-    blocks reversed-order duplicates — not modeled here since Flask never
+    blocks reversed-order duplicates - not modeled here since Flask never
     needs to read those two columns directly."""
     __tablename__ = "druginteraction"
 

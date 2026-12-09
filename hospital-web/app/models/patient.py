@@ -1,5 +1,5 @@
 """
-Module 1 — Patient Management
+Module 1 - Patient Management
 Mirrors: patient, medicalrecord, insurance, icddisease, doctordiagnosis
 """
 from datetime import date
@@ -37,9 +37,9 @@ class Patient(db.Model):
     appointments = db.relationship("Appointment", back_populates="patient")
     admissions = db.relationship("Admission", back_populates="patient")
 
-    # Phase 2 (§5 — clinical decision support)
+    # Phase 2 (§5 - clinical decision support)
     allergies = db.relationship("PatientAllergy", back_populates="patient")
-    # Phase 2 (§2 — patient follow-up / treatment tracking)
+    # Phase 2 (§2 - patient follow-up / treatment tracking)
     followups = db.relationship("FollowUp", back_populates="patient")
 
     @property
@@ -117,7 +117,7 @@ class DoctorDiagnosis(db.Model):
     appointment = db.relationship("Appointment", back_populates="diagnoses")
     admission = db.relationship("Admission", back_populates="diagnoses")
 
-    # Phase 2 (§1 — treatment outcome is evaluated per diagnosed condition)
+    # Phase 2 (§1 - treatment outcome is evaluated per diagnosed condition)
     outcomes = db.relationship("TreatmentOutcome", back_populates="diagnosis")
     followups = db.relationship("FollowUp", back_populates="diagnosis")
 
@@ -132,5 +132,5 @@ class DoctorDiagnosis(db.Model):
     @property
     def label(self):
         if self.icd:
-            return f"{self.icd.code} · {self.icd.name}"
+            return f"{self.icd.code} {self.icd.name}"
         return f"Diagnosis #{self.id}"

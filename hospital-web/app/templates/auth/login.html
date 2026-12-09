@@ -3,79 +3,46 @@
 {% block title %}Sign in{% endblock %}
 
 {% block shell %}
-<div class="auth-shell">
-  <section class="auth-hero">
-    <a class="rail-brand" style="padding:0;height:auto" href="#">
-      <span class="brand-mark"><svg viewBox="0 0 24 24"><path class="ecg-path" d="M2 12h4l2-5 3 10 3-8 2 3h6"/></svg></span>
-      <span class="brand-text"><span class="brand-name">HIS <span>Ops</span></span><br><span class="brand-sub">Hospital Information System</span></span>
-    </a>
+<div class="login-page">
+  <div class="login-box">
+    <div class="login-title">
+      <span class="brand-logo">H</span>
+      <span class="brand-name">{{ hospital_name }}<small>Hospital Information System</small></span>
+    </div>
 
-    <div>
-      <p class="eyebrow">Database Design · Final Project</p>
-      <h1>One live console for the <span class="grad">entire hospital</span>.</h1>
-      <p>Beds, admissions, labs, pharmacy, billing and bedside IoT monitors — running on the team's SQL Server schema with every business rule enforced by triggers, procedures and row-level security.</p>
+    {% with messages = get_flashed_messages(with_categories=true) %}
+      {% for category, message in messages %}<div class="flash flash-{{ category }}"><span>{{ message }}</span></div>{% endfor %}
+    {% endwith %}
+    {% if error %}<div class="flash flash-error"><span>{{ error }}</span></div>{% endif %}
 
-      <svg class="auth-ecg" viewBox="0 0 700 150" preserveAspectRatio="none" aria-hidden="true">
-        <defs>
-          <linearGradient id="ecg-grad" x1="0" x2="1">
-            <stop offset="0" stop-color="#22d3ee" stop-opacity="0.2"/>
-            <stop offset="0.5" stop-color="#22d3ee"/>
-            <stop offset="1" stop-color="#a78bfa"/>
-          </linearGradient>
-        </defs>
-        <path d="M0 90 H90 L105 80 L118 90 H150 L162 98 L178 18 L194 128 L206 90 H250 L272 70 L296 90 H360 L372 82 L384 90 H410 L422 98 L438 22 L454 126 L466 90 H510 L532 72 L556 90 H620 L632 84 L644 90 H700"/>
-      </svg>
-
-      <div class="auth-features">
-        <div class="auth-feature"><span class="feed-icon t-critical">{{ ui.icon("bed") }}</span><div><b>Live bed board</b><span>Occupancy flips automatically via triggers</span></div></div>
-        <div class="auth-feature"><span class="feed-icon t-cyan">{{ ui.icon("heart-pulse") }}</span><div><b>Smart vital alerts</b><span>IoT readings checked against thresholds</span></div></div>
-        <div class="auth-feature"><span class="feed-icon t-violet">{{ ui.icon("shield") }}</span><div><b>Rx safety checks</b><span>Interactions &amp; allergies flagged instantly</span></div></div>
-        <div class="auth-feature"><span class="feed-icon t-good">{{ ui.icon("chart") }}</span><div><b>Management KPIs</b><span>Readmissions, stay length, wait times</span></div></div>
+    <div class="box">
+      <div class="box-body">
+        <h1>Sign in</h1>
+        <form method="post">
+          {{ form.hidden_tag() }}
+          <div class="field"><label for="username">Username</label>{{ form.username(id="username", autofocus=true, autocomplete="username") }}</div>
+          <div class="field"><label for="password">Password</label>{{ form.password(id="password", autocomplete="current-password") }}</div>
+          <button class="btn primary block" type="submit">Sign in</button>
+        </form>
       </div>
     </div>
 
-    <p class="small faint">Signed-in identity follows <code>sp_Login</code> — salted SHA2-256 hashes from <code>UserAccount</code>.</p>
-  </section>
-
-  <section class="auth-panel">
-    <div class="card auth-card glow reveal">
-      <h2>Welcome back 👋</h2>
-      <p class="dim" style="margin:0 0 22px">Sign in with your hospital account.</p>
-
-      {% if error %}
-      <div class="banner t-critical mb-2">{{ ui.icon("alert") }}<div><b>Sign-in failed.</b> {{ error }}</div></div>
-      {% endif %}
-
-      <form method="post" autocomplete="on">
-        {{ form.hidden_tag() }}
-        <div class="field">
-          <label for="username">Username</label>
-          <div class="input-icon">{{ ui.icon("user", "i-sm") }}{{ form.username(id="username", placeholder="e.g. betty.miller", autofocus=true) }}</div>
-        </div>
-        <div class="field">
-          <label for="password">Password</label>
-          <div class="input-icon">{{ ui.icon("lock", "i-sm") }}{{ form.password(id="password", placeholder="••••••••") }}</div>
-        </div>
-        <button class="btn btn-block" type="submit" style="padding:12px">{{ ui.icon("login") }} Sign in</button>
-      </form>
-
-      {% if demo_accounts %}
-      <div class="divider"></div>
-      <div class="row-between">
-        <span class="section-title mb-0">Demo accounts</span>
-        <span class="tag">password <code>{{ demo_password }}</code></span>
-      </div>
-      <div class="demo-accounts">
-        {% for account in demo_accounts %}
-        <button type="button" class="demo-account" data-fill-user="{{ account.username }}" data-fill-pass="{{ demo_password }}" data-submit>
-          <b><span class="pill pill-{{ role_style.get(account.role, 'muted') }} no-dot" style="padding:1px 8px">{{ account.role }}</span></b>
-          <span>{{ account.name }}</span>
-        </button>
-        {% endfor %}
-      </div>
-      <p class="xs faint mt-2 mb-0">Offline demo database built from the repository's <code>sample.sql</code> — every account there uses the same password.</p>
-      {% endif %}
+    {% if demo_accounts %}
+    <div class="box">
+      <div class="box-head"><h2>Demo accounts</h2><span class="small muted">password <code>{{ demo_password }}</code></span></div>
+      <table class="table demo-table">
+        <tbody>
+          {% for account in demo_accounts %}
+          <tr>
+            <td>{{ account.role }}</td>
+            <td><a href="#" data-demo-user="{{ account.username }}" data-demo-pass="{{ demo_password }}">{{ account.username }}</a></td>
+            <td class="muted">{{ account.name }}</td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
     </div>
-  </section>
+    {% endif %}
+  </div>
 </div>
 {% endblock %}

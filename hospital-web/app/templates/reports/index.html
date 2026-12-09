@@ -1,105 +1,130 @@
 {% extends "shared/base.html" %}
 {% import "shared/macros.html" as ui %}
-{% block title %}Reports & KPIs{% endblock %}
+{% block title %}Reports{% endblock %}
 
 {% block content %}
-{% call ui.page_header("Phase 2 · §1 §3 §4 §6 Analytics", "Reports &amp; <span class='grad'>KPIs</span>", "Operational data turned into clinical and managerial insight — disease burden, treatment effectiveness, service quality, workload and drug consumption. Every table is exportable as CSV.") %}
-  <form method="post" action="{{ url_for('reports.refresh_daily_stats') }}" class="inline-form">{{ ui.csrf() }}<button class="btn btn-ghost" type="submit">{{ ui.icon("refresh") }} Refresh today's snapshot</button></form>
-  <button class="btn" type="button" onclick="window.print()">{{ ui.icon("printer") }} Print report</button>
+{% call ui.header("Reports", "Based on all data in the database. Tables can be downloaded as CSV.") %}
+  <button class="btn" type="button" onclick="window.print()">Print</button>
 {% endcall %}
 
-{% set total_dx = disease_frequency|sum(attribute='count') %}
-{% set best = treatment_effectiveness|sort(attribute='success', reverse=True)|first if treatment_effectiveness else None %}
-<div class="grid grid-4 mb-3">
-  {{ ui.kpi("Top diagnosis", disease_frequency[0].code if disease_frequency else '—', "stethoscope", "cyan", (disease_frequency[0].name ~ " · " ~ disease_frequency[0].count ~ " cases") if disease_frequency else "no diagnoses yet") }}
-  {{ ui.kpi("Best outcomes", (best.success ~ '%') if best else '—', "trending-up", "good", (best.disease ~ " recovered/improved") if best else "no outcomes yet") }}
-  {{ ui.kpi("Lab turnaround", (lab_turnaround.get('Lab')|string ~ ' d') if lab_turnaround.get('Lab') is not none else '—', "flask", "violet", "imaging " ~ ((lab_turnaround.get('Imaging')|string ~ ' d') if lab_turnaround.get('Imaging') is not none else '—')) }}
-  {{ ui.kpi("Busiest department", busiest_departments[0].department if busiest_departments else '—', "building", "warn", (busiest_departments[0].workload ~ " encounters") if busiest_departments else "") }}
+<div class="stats">
+  {{ ui.stat("Most common diagnosis", disease_frequency[0].code if disease_frequency else '-', (disease_frequency[0].name ~ ", " ~ disease_frequency[0].count ~ " cases") if disease_frequency else None) }}
+  {{ ui.stat("Busiest department", busiest_departments[0].department if busiest_departments else '-', (busiest_departments[0].workload ~ " visits, stays and surgeries") if busiest_departments else None) }}
+  {{ ui.stat("Lab turnaround", (lab_turnaround.get('Lab') ~ " days") if lab_turnaround.get('Lab') is not none else '-', "imaging: " ~ ((lab_turnaround.get('Imaging') ~ " days") if lab_turnaround.get('Imaging') is not none else '-')) }}
 </div>
 
-<div class="grid grid-2 mb-3">
-  <div class="card reveal">
-    <div class="card-head"><div><h3 class="card-title">{{ ui.icon("stethoscope") }} Disease frequency</h3><p class="card-sub">vw_DiseaseFrequency · {{ total_dx }} coded diagnoses</p></div>
-      <a class="card-link" href="{{ url_for('reports.export', name='disease-frequency') }}">{{ ui.icon("download", "i-sm") }} CSV</a></div>
-    <div class="card-body">{% if disease_frequency %}{{ ui.chart(charts.disease, height_cls="tall") }}{% else %}{{ ui.empty("No diagnoses yet", "", "stethoscope") }}{% endif %}</div>
+<div class="cols">
+  <div class="box">
+    <div class="box-head"><h2>Most common diagnoses</h2><a href="{{ url_for('reports.export', name='disease-frequency') }}">CSV</a></div>
+    <div class="box-body">{% if disease_frequency %}{{ ui.chart(charts.disease, tall=True) }}{% else %}<p class="note">No diagnoses yet.</p>{% endif %}</div>
   </div>
-  <div class="card reveal">
-    <div class="card-head"><div><h3 class="card-title">{{ ui.icon("check-circle") }} Treatment effectiveness</h3><p class="card-sub">vw_TreatmentEffectiveness · outcomes per disease</p></div></div>
-    <div class="card-body">{% if treatment_effectiveness %}{{ ui.chart(charts.effectiveness, height_cls="tall") }}{% else %}{{ ui.empty("No outcomes recorded", "Record outcomes from a patient's diagnosis list.", "check-circle") }}{% endif %}</div>
+  <div class="box">
+    <div class="box-head"><h2>Workload by department</h2><a href="{{ url_for('reports.export', name='busiest-departments') }}">CSV</a></div>
+    <div class="box-body">{{ ui.chart(charts.workload, tall=True) }}</div>
   </div>
 </div>
 
-<div class="card card-flush mb-3 reveal">
-  <div class="card-head">
-    <div><h3 class="card-title">{{ ui.icon("chart") }} Department KPIs</h3><p class="card-sub">vw_KPI_ReadmissionRate · vw_KPI_AvgLengthOfStay · vw_KPI_AvgWaitTime</p></div>
-    <a class="card-link" href="{{ url_for('reports.export', name='department-kpis') }}">{{ ui.icon("download", "i-sm") }} CSV</a>
-  </div>
-  <div class="card-body mt-1">
-    {% if department_kpis %}
-    <div class="grid grid-main" style="gap:0">
-      <div class="table-wrap">
-        <table class="table" data-enhance>
-          <thead><tr><th data-sort>Department</th><th data-sort class="text-right">Stays</th><th data-sort class="text-right">Readmit 30d</th><th data-sort>Readmission rate</th><th data-sort class="text-right">Avg stay</th><th data-sort class="text-right">Avg wait</th></tr></thead>
-          <tbody>
-            {% for row in department_kpis %}
-            {% set rate = row.readmissionRatePercent or 0 %}
-            <tr>
-              <td class="cell-main">{{ row.department }}</td>
-              <td class="mono text-right">{{ row.totalAdmissions }}</td>
-              <td class="mono text-right">{{ row.readmissions30Day }}</td>
-              <td data-value="{{ rate }}" style="min-width:150px"><div class="row"><div class="progress {{ 'critical' if rate > 15 else ('warn' if rate > 8 else 'good') }} grow"><span style="width: {{ [rate * 3, 100]|min }}%"></span></div><span class="mono small">{{ row.readmissionRatePercent ~ '%' if row.readmissionRatePercent is not none else '—' }}</span></div></td>
-              <td class="mono text-right">{{ row.avgLengthOfStayDays ~ ' d' if row.avgLengthOfStayDays is not none else '—' }}</td>
-              <td class="mono text-right">{{ row.avgWaitMinutes ~ ' min' if row.avgWaitMinutes is not none else '—' }}</td>
-            </tr>
-            {% endfor %}
-          </tbody>
-        </table>
-      </div>
-      <div class="card-pad">{{ ui.chart(charts.stay) }}</div>
-    </div>
-    {% else %}{{ ui.empty("Not enough data yet", "KPIs need discharged admissions and checked-in appointments.", "chart") }}{% endif %}
-  </div>
+<div class="box">
+  <div class="box-head"><h2>Treatment outcomes</h2><span class="small muted">From outcomes recorded on diagnoses</span></div>
+  {% if treatment_effectiveness %}
+  <div class="table-wrap"><table class="table" data-sortable>
+    <thead><tr><th data-sort>Disease</th><th data-sort class="num">Cases</th><th>Outcomes</th><th data-sort class="num">Recovered or improved</th></tr></thead>
+    <tbody>
+      {% for row in treatment_effectiveness %}
+      <tr>
+        <td>{{ row.disease }}</td>
+        <td class="num">{{ row.total }}</td>
+        <td class="small muted">{% for status, n in row.statuses.most_common() %}{{ status|status_label|lower }} {{ n }}{{ ', ' if not loop.last }}{% endfor %}</td>
+        <td class="num {{ 'ok-text' if row.success >= 70 else ('bad-text' if row.success < 40 else '') }}" data-value="{{ row.success }}">{{ row.success }}%</td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table></div>
+  {% else %}{{ ui.empty("No outcomes recorded yet. They are added from a patient's diagnoses.") }}{% endif %}
 </div>
 
-<div class="grid grid-2 mb-3">
-  <div class="card reveal">
-    <div class="card-head"><div><h3 class="card-title">{{ ui.icon("building") }} Departmental workload</h3><p class="card-sub">vw_BusiestDepartments</p></div>
-      <a class="card-link" href="{{ url_for('reports.export', name='busiest-departments') }}">{{ ui.icon("download", "i-sm") }} CSV</a></div>
-    <div class="card-body">{{ ui.chart(charts.workload, height_cls="tall") }}</div>
-  </div>
-  <div class="card reveal">
-    <div class="card-head"><div><h3 class="card-title">{{ ui.icon("pill") }} Drug consumption</h3><p class="card-sub">vw_DrugConsumptionReport · dispensed units</p></div>
-      <a class="card-link" href="{{ url_for('reports.export', name='drug-consumption') }}">{{ ui.icon("download", "i-sm") }} CSV</a></div>
-    <div class="card-body">{% if drug_consumption %}{{ ui.chart(charts.drugs, height_cls="tall") }}{% else %}{{ ui.empty("No dispensed prescriptions", "", "pill") }}{% endif %}</div>
-  </div>
+<div class="box">
+  <div class="box-head"><h2>Departments</h2><a href="{{ url_for('reports.export', name='department-kpis') }}">CSV</a></div>
+  {% if department_kpis %}
+  <div class="table-wrap"><table class="table" data-sortable>
+    <thead><tr><th data-sort>Department</th><th data-sort class="num">Finished stays</th><th data-sort class="num">Readmitted within 30 days</th><th data-sort class="num">Readmission rate</th><th data-sort class="num">Average stay</th><th data-sort class="num">Average wait</th></tr></thead>
+    <tbody>
+      {% for row in department_kpis %}
+      {% set rate = row.readmissionRatePercent %}
+      <tr>
+        <td>{{ row.department }}</td>
+        <td class="num">{{ row.totalAdmissions }}</td>
+        <td class="num">{{ row.readmissions30Day }}</td>
+        <td class="num {{ 'bad-text' if rate and rate > 15 }}" data-value="{{ rate or 0 }}">{{ rate ~ '%' if rate is not none else '-' }}</td>
+        <td class="num" data-value="{{ row.avgLengthOfStayDays or 0 }}">{{ row.avgLengthOfStayDays ~ ' days' if row.avgLengthOfStayDays is not none else '-' }}</td>
+        <td class="num" data-value="{{ row.avgWaitMinutes or 0 }}">{{ row.avgWaitMinutes ~ ' min' if row.avgWaitMinutes is not none else '-' }}</td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table></div>
+  {% else %}{{ ui.empty("Not enough data yet. This needs discharged patients and checked-in appointments.") }}{% endif %}
 </div>
 
-<div class="grid grid-2 mb-3">
-  <div class="card reveal">
-    <div class="card-head"><div><h3 class="card-title">{{ ui.icon("bell") }} Alert frequency by vital sign</h3><p class="card-sub">Which measurements breach thresholds most often</p></div></div>
-    <div class="card-body">{% if charts.alerts.labels %}{{ ui.chart(charts.alerts) }}{% else %}{{ ui.empty("No IoT alerts yet", "", "bell") }}{% endif %}</div>
-  </div>
-  <div class="card reveal">
-    <div class="card-head"><div><h3 class="card-title">{{ ui.icon("bed") }} Occupancy history</h3><p class="card-sub">From dailydepartmentstats snapshots</p></div></div>
-    <div class="card-body">{% if charts.occupancy.labels %}{{ ui.chart(charts.occupancy) }}{% else %}{{ ui.empty("No snapshots yet", "Refresh today's snapshot to start the history.", "bed") }}{% endif %}</div>
-  </div>
-</div>
-
-<div class="card card-flush reveal">
-  <div class="card-head"><div><h3 class="card-title">{{ ui.icon("database") }} Today's department snapshot</h3><p class="card-sub">dailydepartmentstats — the pre-aggregated table sp_RefreshDailyDepartmentStats rebuilds nightly</p></div></div>
-  <div class="card-body mt-1">
-    {% if daily_snapshot %}
-    <div class="table-wrap"><table class="table table-compact">
-      <thead><tr><th>Department</th><th class="text-right">Beds</th><th class="text-right">Occupied</th><th>Occupancy</th><th class="text-right">New adm.</th><th class="text-right">Discharges</th><th class="text-right">Appointments</th><th class="text-right">Avg wait</th></tr></thead>
+<div class="cols">
+  <div class="box">
+    <div class="box-head"><h2>Dispensed drugs</h2><a href="{{ url_for('reports.export', name='drug-consumption') }}">CSV</a></div>
+    {% if drug_consumption %}
+    <div class="table-wrap"><table class="table">
+      <thead><tr><th>Drug</th><th class="num">Units</th><th class="num">Patients</th></tr></thead>
       <tbody>
-        {% for s in daily_snapshot %}
-        <tr><td class="cell-main">{{ s.department.name if s.department else '—' }}</td><td class="mono text-right">{{ s.totalBeds }}</td><td class="mono text-right">{{ s.occupiedBeds }}</td>
-          <td style="min-width:140px"><div class="row"><div class="progress grow {{ 'critical' if (s.occupancyPercent or 0) >= 85 else ('warn' if (s.occupancyPercent or 0) >= 65 else 'good') }}"><span style="width: {{ s.occupancyPercent or 0 }}%"></span></div><span class="mono small">{{ (s.occupancyPercent|round|int) ~ '%' if s.occupancyPercent is not none else '—' }}</span></div></td>
-          <td class="mono text-right">{{ s.newAdmissions }}</td><td class="mono text-right">{{ s.discharges }}</td><td class="mono text-right">{{ s.appointmentsCount }}</td><td class="mono text-right">{{ s.avgWaitMinutes ~ ' min' if s.avgWaitMinutes is not none else '—' }}</td></tr>
+        {% for row in drug_consumption %}
+        <tr><td>{{ row.drug }}</td><td class="num">{{ row.totalQuantityDispensed|num }}</td><td class="num">{{ row.distinctPatients }}</td></tr>
         {% endfor %}
       </tbody>
     </table></div>
-    {% else %}{{ ui.empty("No snapshot for today", "Click “Refresh today's snapshot” above.", "database") }}{% endif %}
+    {% else %}{{ ui.empty("Nothing dispensed yet.") }}{% endif %}
   </div>
+
+  <div>
+    <div class="box">
+      <div class="box-head"><h2>Vital alerts by measurement</h2></div>
+      {% if alert_frequency %}
+      <div class="table-wrap"><table class="table">
+        <thead><tr><th>Measurement</th><th class="num">Alerts</th></tr></thead>
+        <tbody>
+          {% for kind, n in alert_frequency %}
+          <tr><td>{{ ui.vital(kind) }}</td><td class="num">{{ n }}</td></tr>
+          {% endfor %}
+        </tbody>
+      </table></div>
+      {% else %}{{ ui.empty("No vital alerts yet.") }}{% endif %}
+    </div>
+
+    <div class="box">
+      <div class="box-head"><h2>Bed occupancy over time</h2></div>
+      <div class="box-body">{% if charts.occupancy.labels %}{{ ui.chart(charts.occupancy) }}{% else %}<p class="note">No daily snapshots yet. Use Refresh below to create today's.</p>{% endif %}</div>
+    </div>
+  </div>
+</div>
+
+<div class="box">
+  <div class="box-head">
+    <h2>Today's snapshot</h2>
+    <form method="post" action="{{ url_for('reports.refresh_daily_stats') }}" class="inline no-print">{{ ui.csrf() }}<button class="btn sm" type="submit">Refresh</button></form>
+  </div>
+  {% if daily_snapshot %}
+  <div class="table-wrap"><table class="table">
+    <thead><tr><th>Department</th><th class="num">Beds</th><th class="num">Occupied</th><th class="num">Occupancy</th><th class="num">Admitted</th><th class="num">Discharged</th><th class="num">Appointments</th><th class="num">Average wait</th></tr></thead>
+    <tbody>
+      {% for s in daily_snapshot %}
+      <tr>
+        <td>{{ s.department.name if s.department else '-' }}</td>
+        <td class="num">{{ s.totalBeds }}</td>
+        <td class="num">{{ s.occupiedBeds }}</td>
+        <td class="num">{{ (s.occupancyPercent|round|int) ~ '%' if s.occupancyPercent is not none else '-' }}</td>
+        <td class="num">{{ s.newAdmissions }}</td>
+        <td class="num">{{ s.discharges }}</td>
+        <td class="num">{{ s.appointmentsCount }}</td>
+        <td class="num">{{ s.avgWaitMinutes ~ ' min' if s.avgWaitMinutes is not none else '-' }}</td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table></div>
+  {% else %}{{ ui.empty("No snapshot for today yet. Press Refresh to create it.") }}{% endif %}
 </div>
 {% endblock %}

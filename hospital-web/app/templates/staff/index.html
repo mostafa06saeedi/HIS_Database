@@ -3,58 +3,46 @@
 {% block title %}Staff{% endblock %}
 
 {% block content %}
-{% call ui.page_header("Module 4 · Staff Management", "Staff <span class='grad'>directory</span>", "One employee base table with ISA subtypes — doctor, surgeon, nurse, admin staff — plus a weekly shift roster over shift / employeeshift.") %}
-  <a class="btn" href="{{ url_for('staff.shifts') }}">{{ ui.icon("calendar") }} Shift roster</a>
+{% call ui.header("Staff", counts['all'] ~ " employees, " ~ on_duty|length ~ " on shift today") %}
+  <a class="btn" href="{{ url_for('staff.shifts') }}">Shifts</a>
 {% endcall %}
 
-<div class="grid grid-5 mb-3">
-  {{ ui.kpi("All staff", counts['all'], "users", "cyan", on_duty|length ~ " on shift today", url_for('staff.index'), count=counts['all']) }}
-  {{ ui.kpi("Doctors", counts['doctor'], "stethoscope", "info", "doctor subtype", url_for('staff.index', type='doctor'), count=counts['doctor']) }}
-  {{ ui.kpi("Surgeons", counts['surgeon'], "scalpel", "warn", "surgeon subtype", url_for('staff.index', type='surgeon'), count=counts['surgeon']) }}
-  {{ ui.kpi("Nurses", counts['nurse'], "heart-pulse", "good", "nurse subtype", url_for('staff.index', type='nurse'), count=counts['nurse']) }}
-  {{ ui.kpi("Admin staff", counts['admin'], "id", "violet", "pharmacy · lab · reception · management", url_for('staff.index', type='admin'), count=counts['admin']) }}
-</div>
-
-<form class="toolbar reveal" method="get">
-  <div class="chips">
-    {{ ui.chip(url_for('staff.index', department=department_id, q=term), "Everyone", not subtype) }}
-    {% for key, entry in subtypes.items() %}{{ ui.chip(url_for('staff.index', type=key, department=department_id, q=term), entry[0], subtype == key, counts[key]) }}{% endfor %}
+<form class="filters" method="get">
+  <div class="seg">
+    {{ ui.seg(url_for('staff.index', department=department_id, q=term), "Everyone", not subtype) }}
+    {% for key, entry in subtypes.items() %}{{ ui.seg(url_for('staff.index', type=key, department=department_id, q=term), entry[0] ~ " (" ~ counts[key] ~ ")", subtype == key) }}{% endfor %}
   </div>
   <input type="hidden" name="type" value="{{ subtype }}">
-  <div class="search-box">{{ ui.icon("search", "i-sm") }}<input type="search" name="q" value="{{ term }}" placeholder="Name or specialty…"></div>
-  <select name="department" class="select-inline" onchange="this.form.submit()">
+  <input type="search" name="q" value="{{ term }}" placeholder="Name or specialty">
+  <select name="department" onchange="this.form.submit()">
     <option value="">All departments</option>
     {% for d in departments %}<option value="{{ d.id }}" {{ 'selected' if department_id == d.id }}>{{ d.name }}</option>{% endfor %}
   </select>
-  <span class="grow"></span>
-  {{ ui.table_tools("staff-table", "staff") }}
+  <span class="spacer"></span>
+  {{ ui.tools("staff-table", "staff") }}
 </form>
 
-<div class="card card-flush reveal">
-  <div class="card-body">
-    {% if employees %}
-    <div class="table-wrap">
-      <table class="table" id="staff-table" data-enhance>
-        <thead><tr><th data-sort>Name</th><th data-sort>Role (ISA)</th><th data-sort>Specialty / grade</th><th data-sort>Department</th><th data-sort>Contract</th><th data-sort>Phone</th><th>Today</th></tr></thead>
-        <tbody>
-          {% for e in employees %}
-          <tr data-href="{{ url_for('staff.detail', employee_id=e.id) }}">
-            <td>{{ ui.person(e.name, e.medicalsystemID or ('#' ~ e.id)) }}</td>
-            <td>{{ ui.pill({"Doctor": "info", "Surgeon": "warn", "Nurse": "good", "Admin Staff": "violet"}.get(e.subtype_label, "muted"), e.subtype_label) }}</td>
-            <td>{{ e.profile_detail or '—' }}</td>
-            <td>{{ e.department.name if e.department else '—' }}</td>
-            <td><span class="tag">{{ e.contractType or '—' }}</span></td>
-            <td class="mono">{{ e.phone or '—' }}</td>
-            <td>{% if e.id in on_duty %}{{ ui.pill('Active', 'On shift', cls='pulse') }}{% else %}<span class="faint small">off</span>{% endif %}</td>
-          </tr>
-          {% endfor %}
-        </tbody>
-      </table>
-    </div>
-    <div class="table-footer"><span>{{ employees|length }} employee(s)</span></div>
-    {% else %}
-      {{ ui.empty("No staff match", "", "users") }}
-    {% endif %}
+<div class="box">
+  {% if employees %}
+  <div class="table-wrap">
+    <table class="table" id="staff-table" data-sortable>
+      <thead><tr><th data-sort>Name</th><th data-sort>Role</th><th data-sort>Specialty / grade</th><th data-sort>Department</th><th data-sort>Contract</th><th>Phone</th><th>Today</th></tr></thead>
+      <tbody>
+        {% for e in employees %}
+        <tr data-href="{{ url_for('staff.detail', employee_id=e.id) }}">
+          <td><a href="{{ url_for('staff.detail', employee_id=e.id) }}">{{ e.name }}</a>{% if e.medicalsystemID %}<div class="sub">{{ e.medicalsystemID }}</div>{% endif %}</td>
+          <td>{{ e.subtype_label }}</td>
+          <td>{{ e.profile_detail or '-' }}</td>
+          <td>{{ e.department.name if e.department else '-' }}</td>
+          <td>{{ e.contractType or '-' }}</td>
+          <td class="nowrap">{{ e.phone or '-' }}</td>
+          <td>{% if e.id in on_duty %}{{ ui.badge('Active', 'On shift') }}{% endif %}</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
   </div>
+  <div class="box-foot"><span>{{ employees|length }} shown</span></div>
+  {% else %}{{ ui.empty("Nobody matches these filters.") }}{% endif %}
 </div>
 {% endblock %}

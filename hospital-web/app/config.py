@@ -1,15 +1,15 @@
 """
 Central configuration.
 
-Everything sensitive comes from environment variables (see .env.example) —
+Everything sensitive comes from environment variables (see .env.example);
 never hard-code credentials here.
 
 Two ways to run the console:
 
-* **Live** — point DATABASE_URL at the team's SQL Server instance (the same
+* **Live** - point DATABASE_URL at the team's SQL Server instance (the same
   database built from schemas.sql + phase2_schemas.sql in SSMS). The T-SQL
   triggers do the enforcement and the app only reads/writes rows.
-* **Demo** — leave DATABASE_URL unset. The app creates a local SQLite file
+* **Demo** - leave DATABASE_URL unset. The app creates a local SQLite file
   and fills it from the repository's own sample.sql + phase2_sample.sql, so
   the whole UI can be explored offline with realistic data.
 """
@@ -50,7 +50,7 @@ class Config:
     DEMO_AUTOSEED = env_flag("DEMO_AUTOSEED", True)
     DEMO_SQL_DIR = os.environ.get("DEMO_SQL_DIR", str(REPO_ROOT))
 
-    # Authentication. LOGIN_DISABLED=1 signs every request in as a Manager —
+    # Authentication. LOGIN_DISABLED=1 signs every request in as a Manager;
     # handy for screenshots and quick local hacking, never for a shared server.
     LOGIN_DISABLED = env_flag("LOGIN_DISABLED", False)
     # With LOGIN_DISABLED, browse as a specific UserAccount instead (e.g. laura.young).
@@ -61,4 +61,5 @@ class Config:
     SESSION_COOKIE_HTTPONLY = True
     SESSION_COOKIE_SAMESITE = "Lax"
     WTF_CSRF_TIME_LIMIT = None
+    SEND_FILE_MAX_AGE_DEFAULT = 7 * 24 * 3600  # static files are versioned, cache them
     PAGE_SIZE = 25

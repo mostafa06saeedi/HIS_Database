@@ -1,7 +1,8 @@
-"""Phase 2 §2 — patient follow-up and treatment monitoring."""
+"""Follow-up visits after treatment."""
 from datetime import date, timedelta
 
 from flask import flash, redirect, render_template, request, url_for
+from sqlalchemy.orm import joinedload
 
 from app.blueprints.common import doctor_choices, patient_choices
 from app.blueprints.followups import bp
@@ -16,7 +17,11 @@ def index():
     scope = request.args.get("scope", "upcoming")
     progress = request.args.get("progress", "")
     today = date.today()
-    query = FollowUp.query
+    query = FollowUp.query.options(
+        joinedload(FollowUp.patient),
+        joinedload(FollowUp.employee),
+        joinedload(FollowUp.diagnosis).joinedload(DoctorDiagnosis.icd),
+    )
     if scope == "upcoming":
         query = query.filter(FollowUp.nextFollowUpDate.isnot(None), FollowUp.nextFollowUpDate >= today)
     elif scope == "overdue":
@@ -48,10 +53,14 @@ def index():
 @bp.route("/new", methods=["GET", "POST"])
 def create():
     form = FollowUpCreateForm()
-    form.patientID.choices = patient_choices(blank="— select patient —")
+    form.patientID.choices = patient_choices(blank="Select a patient")
     form.employeeID.choices = doctor_choices()
-    form.doctordiagnosisID.choices = [(0, "— not tied to a specific diagnosis —")] + [
-        (d.id, d.label) for d in DoctorDiagnosis.query.order_by(DoctorDiagnosis.id.desc()).limit(300).all()
+    form.doctordiagnosisID.choices = [(0, "Not linked to a diagnosis")] + [
+        (d.id, d.label)
+        for d in DoctorDiagnosis.query.options(joinedload(DoctorDiagnosis.icd))
+        .order_by(DoctorDiagnosis.id.desc())
+        .limit(300)
+        .all()
     ]
     if request.method == "GET":
         form.followUpDate.data = date.today()

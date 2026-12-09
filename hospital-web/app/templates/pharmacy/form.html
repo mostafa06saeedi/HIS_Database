@@ -3,18 +3,19 @@
 {% block title %}New prescription{% endblock %}
 
 {% block content %}
-{{ ui.page_header("Module 6 · Pharmacy", "New <span class='grad'>prescription</span>", "sp_IssuePrescription — opens a Pending prescription tied to an appointment or admission. Drugs are added on the next screen, each one checked for interactions and allergies.") }}
+{{ ui.header("New prescription") }}
 
-<div class="card form-card reveal">
-  <div class="card-body">
+<div class="box form">
+  <div class="box-body">
     <form method="post" novalidate>
       {{ form.hidden_tag() }}
-      {{ ui.field(form.patientID, help="Choosing a patient loads their encounters.", attrs={"data-refresh": "1"}) }}
+      {{ ui.field(form.patientID, help="Pick the patient first, then the visit.", attrs={"data-refresh": "1"}) }}
       {{ ui.field(form.encounter) }}
       {{ ui.field(form.employeeID) }}
+      <p class="note">You add the drugs on the next page.</p>
       <div class="form-actions">
-        <a class="btn btn-ghost" href="{{ url_for('pharmacy.index') }}">Cancel</a>
-        <button class="btn" type="submit">{{ ui.icon("arrow-right") }} Continue to drugs</button>
+        <button class="btn primary" type="submit">Continue</button>
+        <a class="btn" href="{{ url_for('pharmacy.index') }}">Cancel</a>
       </div>
     </form>
   </div>

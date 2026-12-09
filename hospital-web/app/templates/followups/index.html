@@ -3,56 +3,45 @@
 {% block title %}Follow-ups{% endblock %}
 
 {% block content %}
-{% call ui.page_header("Phase 2 · §2 Patient Follow-up", "Follow-up <span class='grad'>queue</span>", "Post-treatment monitoring — new symptoms, progress and plan changes over time (vw_DoctorFollowUpQueue, hospital-wide).") %}
-  <a class="btn" href="{{ url_for('followups.create') }}">{{ ui.icon("plus") }} Record follow-up</a>
+{% call ui.header("Follow-ups", due_week ~ " due in the next 7 days") %}
+  <a class="btn primary" href="{{ url_for('followups.create') }}">Add follow-up</a>
 {% endcall %}
 
-<div class="grid grid-4 mb-3">
-  {{ ui.kpi("Due this week", due_week, "calendar", "cyan", "next follow-up within 7 days", url_for('followups.index', scope='upcoming'), count=due_week) }}
-  {{ ui.kpi("Improving", counts.get('Improving', 0), "trending-up", "good", "latest status", url_for('followups.index', scope='all', progress='Improving'), count=counts.get('Improving', 0)) }}
-  {{ ui.kpi("Stable", counts.get('Stable', 0), "activity", "info", "no change", url_for('followups.index', scope='all', progress='Stable'), count=counts.get('Stable', 0)) }}
-  {{ ui.kpi("Worsening", counts.get('Worsening', 0), "alert", "critical" if counts.get('Worsening') else "good", "need attention", url_for('followups.index', scope='all', progress='Worsening'), count=counts.get('Worsening', 0), alarm=counts.get('Worsening', 0) > 0) }}
+<div class="filters">
+  <div class="seg">
+    {{ ui.seg(url_for('followups.index', scope='upcoming', progress=progress), "Upcoming", scope == 'upcoming') }}
+    {{ ui.seg(url_for('followups.index', scope='overdue', progress=progress), "Overdue", scope == 'overdue') }}
+    {{ ui.seg(url_for('followups.index', scope='all', progress=progress), "All", scope == 'all') }}
+  </div>
+  <div class="seg">
+    {{ ui.seg(url_for('followups.index', scope=scope), "Any progress", not progress) }}
+    {% for p in ['Improving', 'Stable', 'Worsening'] %}{{ ui.seg(url_for('followups.index', scope=scope, progress=p), p ~ " (" ~ counts.get(p, 0) ~ ")", progress == p) }}{% endfor %}
+  </div>
+  <span class="spacer"></span>
+  {{ ui.tools("followup-table", "follow-ups", filter=True) }}
 </div>
 
-<div class="toolbar reveal">
-  <div class="chips">
-    {{ ui.chip(url_for('followups.index', scope='upcoming', progress=progress), "Upcoming", scope == 'upcoming') }}
-    {{ ui.chip(url_for('followups.index', scope='overdue', progress=progress), "Overdue", scope == 'overdue') }}
-    {{ ui.chip(url_for('followups.index', scope='all', progress=progress), "All history", scope == 'all') }}
+<div class="box">
+  {% if followups %}
+  <div class="table-wrap">
+    <table class="table" id="followup-table" data-sortable>
+      <thead><tr><th data-sort>Date</th><th data-sort>Patient</th><th data-sort>Doctor</th><th>Diagnosis</th><th data-sort>Progress</th><th>Treatment</th><th data-sort>Next visit</th></tr></thead>
+      <tbody>
+        {% for f in followups %}
+        <tr data-href="{{ url_for('patients.detail', national_id=f.patientID, _anchor='followups') }}">
+          <td class="nowrap" data-value="{{ f.followUpDate }}">{{ f.followUpDate|d }}</td>
+          <td>{{ f.patient.name if f.patient else f.patientID }}<div class="sub">{{ f.newSymptoms or 'no new symptoms' }}</div></td>
+          <td>{{ f.employee.name if f.employee else '-' }}</td>
+          <td>{{ f.diagnosis.icd.name if f.diagnosis and f.diagnosis.icd else '-' }}</td>
+          <td>{{ ui.badge(f.progressStatus) if f.progressStatus else '-' }}</td>
+          <td>{% if f.treatmentChanged %}<span title="{{ f.changeDescription }}">Changed</span>{% else %}<span class="faint">Same</span>{% endif %}</td>
+          <td class="nowrap" data-value="{{ f.nextFollowUpDate }}">{% if f.nextFollowUpDate %}{{ f.nextFollowUpDate|d }}<div class="sub {{ 'bad-text' if f.nextFollowUpDate < today }}">{{ f.nextFollowUpDate|ago }}</div>{% else %}-{% endif %}</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
   </div>
-  <div class="chips">
-    {{ ui.chip(url_for('followups.index', scope=scope), "Any progress", not progress) }}
-    {% for p in ['Improving', 'Stable', 'Worsening'] %}{{ ui.chip(url_for('followups.index', scope=scope, progress=p), p, progress == p) }}{% endfor %}
-  </div>
-  <span class="grow"></span>
-  {{ ui.table_tools("followup-table", "follow-ups") }}
-</div>
-
-<div class="card card-flush reveal">
-  <div class="card-body">
-    {% if followups %}
-    <div class="table-wrap">
-      <table class="table" id="followup-table" data-enhance>
-        <thead><tr><th data-sort>Visit</th><th data-sort>Patient</th><th data-sort>Doctor</th><th>Condition</th><th data-sort>Progress</th><th>Plan</th><th data-sort>Next follow-up</th></tr></thead>
-        <tbody>
-          {% for f in followups %}
-          <tr data-href="{{ url_for('patients.detail', national_id=f.patientID, _anchor='followups') }}">
-            <td class="mono" data-value="{{ f.followUpDate }}">{{ f.followUpDate|d }}</td>
-            <td>{{ ui.person(f.patient.name if f.patient else f.patientID, f.newSymptoms or 'no new symptoms') }}</td>
-            <td>{{ f.employee.name if f.employee else '—' }}</td>
-            <td>{{ f.diagnosis.icd.name if f.diagnosis and f.diagnosis.icd else '—' }}</td>
-            <td>{{ ui.pill(f.progressStatus) }}</td>
-            <td>{% if f.treatmentChanged %}<span class="pill pill-warn" title="{{ f.changeDescription }}">changed</span>{% else %}<span class="faint small">unchanged</span>{% endif %}</td>
-            <td class="mono" data-value="{{ f.nextFollowUpDate }}">{% if f.nextFollowUpDate %}{{ f.nextFollowUpDate|d }}<div class="cell-sub {{ 'tone-critical' if f.nextFollowUpDate < today }}">{{ f.nextFollowUpDate|ago }}</div>{% else %}—{% endif %}</td>
-          </tr>
-          {% endfor %}
-        </tbody>
-      </table>
-    </div>
-    <div class="table-footer"><span>{{ followups|length }} follow-up(s)</span></div>
-    {% else %}
-      {{ ui.empty("Nothing in this queue", "Follow-ups can also be recorded from a patient's page.", "heart-pulse") }}
-    {% endif %}
-  </div>
+  <div class="box-foot"><span>{{ followups|length }} follow-ups</span></div>
+  {% else %}{{ ui.empty("Nothing here. Follow-ups can also be added from a patient's page.") }}{% endif %}
 </div>
 {% endblock %}

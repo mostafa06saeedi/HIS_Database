@@ -3,30 +3,29 @@
 {% block title %}Search{% endblock %}
 
 {% block content %}
-{% set page_title %}{% if term %}Results for <span class="grad">“{{ term }}”</span>{% else %}Search{% endif %}{% endset %}
-{{ ui.page_header("Global search", page_title, "Patients, staff, drugs and devices. Tip: press <kbd>Ctrl</kbd> <kbd>K</kbd> or <kbd>/</kbd> anywhere for instant search.") }}
+{{ ui.header("Search results for \"" ~ term ~ "\"" if term else "Search") }}
 
-<form class="toolbar" method="get">
-  <div class="search-box" style="flex:1;max-width:520px">{{ ui.icon("search", "i-sm") }}<input class="input" type="search" name="q" value="{{ term }}" placeholder="Search…" autofocus></div>
+<form class="filters" method="get">
+  <input type="search" name="q" value="{{ term }}" placeholder="Patients, staff, drugs, devices" style="width:320px" autofocus>
   <button class="btn" type="submit">Search</button>
 </form>
 
 {% if groups %}
-<div class="grid grid-2">
-  {% for group in groups %}
-  <div class="card reveal">
-    <div class="card-head"><h3 class="card-title">{{ group.title }} <span class="tag">{{ group["items"]|length }}</span></h3></div>
-    <div class="card-body">
-      <ul class="list">
-        {% for item in group["items"] %}
-        <a class="list-item" href="{{ item.url }}"><span class="feed-icon t-cyan">{{ ui.icon(item.icon) }}</span><div class="grow"><div class="t">{{ item.title }}</div><div class="m">{{ item.meta }}</div></div>{{ ui.icon("chevron-right", "i-sm") }}</a>
-        {% endfor %}
-      </ul>
-    </div>
+<div class="cols">
+  {% for title, rows in groups %}
+  <div class="box">
+    <div class="box-head"><h2>{{ title }} ({{ rows|length }})</h2></div>
+    <ul class="list box-body">
+      {% for name, meta, url in rows %}
+      <li><div class="grow"><a href="{{ url }}">{{ name }}</a>{% if meta %}<div class="small faint">{{ meta }}</div>{% endif %}</div></li>
+      {% endfor %}
+    </ul>
   </div>
   {% endfor %}
 </div>
+{% elif term and term|length < 2 %}
+<p class="note">Type at least two characters.</p>
 {% elif term %}
-<div class="card">{{ ui.empty("No matches", "Try a name, a national ID, a drug or a MAC address.", "search") }}</div>
+<div class="box">{{ ui.empty("Nothing found. Try a name, national ID, drug or MAC address.") }}</div>
 {% endif %}
 {% endblock %}

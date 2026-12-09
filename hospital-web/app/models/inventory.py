@@ -1,5 +1,5 @@
 """
-Module 7 — Inventory
+Module 7 - Inventory
 Mirrors: storage, storage_transaction
 
 storage.inventory is a running total kept in sync by

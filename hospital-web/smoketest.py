@@ -112,7 +112,7 @@ with app.app_context():
     # ------------------------------------------------------- page sweep
     print("\n--- page sweep (Manager) ---")
     pages = [
-        "/", "/api/live", "/api/notifications", "/api/search?q=ma", "/search?q=ma",
+        "/", "/search?q=ma", "/search?q=a",
         "/patients/", "/patients/?q=a&status=inpatient&gender=Female", "/patients/?page=2", "/patients/new",
         f"/patients/{patient.nationalID}", f"/patients/{patient.nationalID}/edit",
         "/appointments/", "/appointments/?scope=all", "/appointments/?scope=upcoming&status=Scheduled",
@@ -446,7 +446,7 @@ with app.app_context():
     for page in ["/portal/appointments", "/portal/results", "/portal/prescriptions", "/portal/bills", "/portal/appointments/book"]:
         get(client, page)
     get(client, "/patients/", expect=403)
-    get(client, "/api/search?q=a", expect=403)
+    get(client, "/search?q=a", expect=403)
     portal_booking = {"departmentID": doctor.departmentID, "employeeID": doctor.id,
                       "date": (date.today() + timedelta(days=3)).isoformat(), "time": "11:15", "appointment_type": "Online"}
     post(client, "/portal/appointments/book", portal_booking, "patient books online visit")

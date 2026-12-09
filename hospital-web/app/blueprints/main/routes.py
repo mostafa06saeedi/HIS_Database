@@ -1,10 +1,10 @@
-"""Cross-cutting endpoints: health check, global search, notification centre."""
+"""Health check and the global search page."""
 from flask import abort, g, jsonify, render_template, request, url_for
+from sqlalchemy.orm import joinedload
 
 from app.blueprints.main import bp
 from app.extensions import db
 from app.models import Drug, Employee, IoTDevice, Patient
-from app.services import analytics
 from app.services.backend import backend_label
 
 
@@ -13,91 +13,9 @@ def health():
     try:
         db.session.execute(db.select(1))
         database = "up"
-    except Exception:  # pragma: no cover - surfaced to the probe
+    except Exception:
         database = "down"
     return jsonify(status="ok" if database == "up" else "degraded", database=database, backend=backend_label())
-
-
-def _search(term, limit=6):
-    like = f"%{term}%"
-    groups = []
-
-    if g.user.can("patients"):
-        patients = (
-            Patient.query.filter(
-                db.or_(Patient.name.ilike(like), Patient.nationalID.ilike(like), Patient.phone.ilike(like))
-            )
-            .order_by(Patient.name)
-            .limit(limit)
-            .all()
-        )
-        groups.append({
-            "title": "Patients",
-            "items": [
-                {
-                    "title": p.name,
-                    "meta": f"{p.nationalID} · {p.age if p.age is not None else '—'} y · {p.gender or ''}",
-                    "url": url_for("patients.detail", national_id=p.nationalID),
-                    "icon": "user",
-                }
-                for p in patients
-            ],
-        })
-
-    staff = Employee.query.filter(Employee.name.ilike(like)).order_by(Employee.name).limit(limit).all()
-    groups.append({
-        "title": "Staff",
-        "items": [
-            {
-                "title": e.name,
-                "meta": f"{e.subtype_label} · {e.department.name if e.department else '—'}",
-                "url": url_for("staff.detail", employee_id=e.id),
-                "icon": "users",
-            }
-            for e in staff
-        ],
-    })
-
-    if g.user.can("pharmacy"):
-        drugs = Drug.query.filter(db.or_(Drug.name.ilike(like), Drug.type.ilike(like))).order_by(Drug.name).limit(limit).all()
-        groups.append({
-            "title": "Drugs",
-            "items": [
-                {"title": d.name, "meta": d.type or "", "url": url_for("pharmacy.drugs", q=d.name), "icon": "pill"}
-                for d in drugs
-            ],
-        })
-
-    if g.user.can("iot"):
-        devices = (
-            IoTDevice.query.filter(db.or_(IoTDevice.type.ilike(like), IoTDevice.macaddress.ilike(like)))
-            .order_by(IoTDevice.id)
-            .limit(limit)
-            .all()
-        )
-        groups.append({
-            "title": "Devices",
-            "items": [
-                {
-                    "title": f"{d.type} #{d.id}",
-                    "meta": f"{d.macaddress or ''} · {d.status or ''}",
-                    "url": url_for("iot.device_detail", device_id=d.id),
-                    "icon": "cpu",
-                }
-                for d in devices
-            ],
-        })
-    return [group for group in groups if group["items"]]
-
-
-@bp.route("/api/search")
-def api_search():
-    if not g.user.is_staff:
-        abort(403)
-    term = request.args.get("q", "").strip()
-    if len(term) < 2:
-        return jsonify(groups=[])
-    return jsonify(groups=_search(term))
 
 
 @bp.route("/search")
@@ -105,24 +23,38 @@ def search():
     if not g.user.is_staff:
         abort(403)
     term = request.args.get("q", "").strip()
-    groups = _search(term, limit=25) if len(term) >= 2 else []
+    groups = []
+    if len(term) >= 2:
+        like = f"%{term}%"
+        if g.user.can("patients"):
+            patients = (
+                Patient.query.filter(db.or_(Patient.name.ilike(like), Patient.nationalID.ilike(like),
+                                            Patient.phone.ilike(like)))
+                .order_by(Patient.name).limit(25).all()
+            )
+            groups.append(("Patients", [
+                (p.name, f"{p.nationalID}, {p.gender or 'gender not set'}, {p.age if p.age is not None else '?'} years",
+                 url_for("patients.detail", national_id=p.nationalID))
+                for p in patients
+            ]))
+        staff = (
+            Employee.query.options(joinedload(Employee.department))
+            .filter(Employee.name.ilike(like)).order_by(Employee.name).limit(25).all()
+        )
+        groups.append(("Staff", [
+            (e.name, e.department.name if e.department else "", url_for("staff.detail", employee_id=e.id))
+            for e in staff
+        ]))
+        if g.user.can("pharmacy"):
+            drugs = Drug.query.filter(db.or_(Drug.name.ilike(like), Drug.type.ilike(like))).order_by(Drug.name).limit(25).all()
+            groups.append(("Drugs", [(d.name, d.type or "", url_for("pharmacy.drugs", q=d.name)) for d in drugs]))
+        if g.user.can("iot"):
+            devices = (
+                IoTDevice.query.filter(db.or_(IoTDevice.type.ilike(like), IoTDevice.macaddress.ilike(like)))
+                .order_by(IoTDevice.id).limit(25).all()
+            )
+            groups.append(("Devices", [
+                (f"{d.type} #{d.id}", d.macaddress or "", url_for("iot.device_detail", device_id=d.id)) for d in devices
+            ]))
+    groups = [(title, rows) for title, rows in groups if rows]
     return render_template("main/search.html", term=term, groups=groups)
-
-
-@bp.route("/api/notifications")
-def api_notifications():
-    if not g.user.is_staff:
-        return jsonify(total=0, items=[])
-    counts = analytics.open_alert_counts()
-    items = []
-    for entry in analytics.notification_feed(limit=10):
-        endpoint, values = entry["endpoint"]
-        items.append({
-            "kind": entry["kind"],
-            "severity": entry["severity"],
-            "title": entry["title"],
-            "meta": entry["meta"],
-            "when": entry["when"].strftime("%d %b · %H:%M") if entry["when"] else "",
-            "url": url_for(endpoint, **values),
-        })
-    return jsonify(total=counts["total"], counts=counts, items=items)

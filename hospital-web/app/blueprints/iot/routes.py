@@ -1,14 +1,14 @@
-"""Module 9 — IoT devices, live readings, smart alerts and thresholds."""
+"""Devices, their readings, vital-sign alerts and alert thresholds."""
 from collections import defaultdict
 from datetime import date
 
 from flask import flash, g, redirect, render_template, request, url_for
 from flask_wtf import FlaskForm
+from sqlalchemy.orm import joinedload, selectinload
 from wtforms import DateField, FloatField, SelectField, StringField
 from wtforms.validators import DataRequired, Length, Optional
 
 from app.blueprints.common import (
-    active_admission_choices,
     department_choices,
     flash_form_errors,
     patient_choices,
@@ -21,7 +21,7 @@ from app.services import ops
 
 MEASUREMENTS = [
     ("HeartRate", "Heart rate", "bpm"),
-    ("SpO2", "SpO₂", "%"),
+    ("SpO2", "SpO2", "%"),
     ("SystolicBP", "Systolic BP", "mmHg"),
     ("DiastolicBP", "Diastolic BP", "mmHg"),
     ("Temperature", "Temperature", "C"),
@@ -29,6 +29,7 @@ MEASUREMENTS = [
     ("GlucoseLevel", "Glucose", "mg/dL"),
 ]
 UNITS = {key: unit for key, _, unit in MEASUREMENTS}
+LABELS = {key: label for key, label, _ in MEASUREMENTS}
 
 
 class DeviceForm(FlaskForm):
@@ -54,21 +55,34 @@ class ThresholdForm(FlaskForm):
     minValue = FloatField("Minimum", validators=[Optional()])
     maxValue = FloatField("Maximum", validators=[Optional()])
     severity = SelectField("Severity", choices=[("Critical", "Critical"), ("Moderate", "Moderate"), ("Normal", "Normal")])
-    patientID = SelectField("Patient-specific override (optional)", validators=[Optional()])
+    patientID = SelectField("Only for this patient (optional)", validators=[Optional()])
 
 
 @bp.route("/")
 def devices():
     status = request.args.get("status", "")
     kind = request.args.get("type", "")
-    query = IoTDevice.query
+    query = IoTDevice.query.options(
+        selectinload(IoTDevice.transfers).options(
+            joinedload(DeviceTransfer.patient), joinedload(DeviceTransfer.department)
+        )
+    )
     if status:
         query = query.filter(IoTDevice.status == status)
     if kind:
         query = query.filter(IoTDevice.type == kind)
     rows = query.order_by(IoTDevice.id).all()
+
+    # newest reading per device
+    newest = (
+        db.session.query(Log.deviceID, db.func.max(Log.timestamp).label("ts"))
+        .group_by(Log.deviceID)
+        .subquery()
+    )
     latest = {}
-    for entry in Log.query.order_by(Log.timestamp.desc()).limit(600):
+    for entry in Log.query.join(
+        newest, db.and_(Log.deviceID == newest.c.deviceID, Log.timestamp == newest.c.ts)
+    ):
         latest.setdefault(entry.deviceID, entry)
     types = [t for (t,) in db.session.query(IoTDevice.type).distinct().order_by(IoTDevice.type)]
     counts = dict(db.session.query(IoTDevice.status, db.func.count(IoTDevice.id)).group_by(IoTDevice.status).all())
@@ -109,7 +123,8 @@ def new_device():
 def device_detail(device_id):
     device = db.get_or_404(IoTDevice, device_id)
     logs = (
-        Log.query.filter_by(deviceID=device.id)
+        Log.query.options(selectinload(Log.alerts))
+        .filter_by(deviceID=device.id)
         .order_by(Log.timestamp.desc())
         .limit(120)
         .all()
@@ -117,14 +132,24 @@ def device_detail(device_id):
     series = defaultdict(list)
     for entry in reversed(logs):
         series[entry.type].append(entry)
+    global_limits = {t.measurementType: t for t in AlertThreshold.query.filter_by(isGlobal=True)}
     charts = {}
     for kind, entries in series.items():
-        threshold = AlertThreshold.query.filter_by(measurementType=kind, isGlobal=True).first()
+        datasets = [{"label": LABELS.get(kind, kind), "data": [e.value for e in entries], "tone": "cyan"}]
+        limits = None
+        threshold = global_limits.get(kind)
+        if threshold:
+            for label, value in (("Min", threshold.minValue), ("Max", threshold.maxValue)):
+                if value is not None:
+                    datasets.append({"label": label, "data": [value] * len(entries), "tone": "critical", "dashed": True})
+            limits = f"{threshold.minValue:g} to {threshold.maxValue:g}" if (
+                threshold.minValue is not None and threshold.maxValue is not None
+            ) else None
         charts[kind] = {
             "type": "line",
             "labels": [e.timestamp.strftime("%d %b %H:%M") if e.timestamp else "" for e in entries],
-            "datasets": [{"label": kind, "data": [e.value for e in entries], "tone": "cyan", "fill": True}],
-            "band": [threshold.minValue, threshold.maxValue] if threshold else None,
+            "datasets": datasets,
+            "limits": limits,
             "zero": False,
         }
     transfers = (
@@ -133,8 +158,8 @@ def device_detail(device_id):
         .all()
     )
     assign_form = AssignForm(prefix="assign")
-    assign_form.patientID.choices = patient_choices(blank="— no patient —")
-    assign_form.departmentID.choices = department_choices(blank="— no department —")
+    assign_form.patientID.choices = patient_choices(blank="No patient")
+    assign_form.departmentID.choices = department_choices(blank="No department")
     reading_form = ReadingForm(prefix="reading")
     return render_template(
         "iot/device_detail.html",
@@ -153,8 +178,8 @@ def device_detail(device_id):
 def assign(device_id):
     device = db.get_or_404(IoTDevice, device_id)
     form = AssignForm(prefix="assign")
-    form.patientID.choices = patient_choices(blank="—")
-    form.departmentID.choices = department_choices(blank="—")
+    form.patientID.choices = patient_choices(blank="-")
+    form.departmentID.choices = department_choices(blank="-")
     if form.validate_on_submit():
         try:
             ops.assign_device(device, patient_id=form.patientID.data or None, department_id=form.departmentID.data or None)
@@ -189,7 +214,7 @@ def set_status(device_id):
 
 @bp.route("/devices/<int:device_id>/readings", methods=["POST"])
 def add_reading(device_id):
-    """sp_RecordDeviceLog — trg_iotlog_alert compares it against thresholds."""
+    """sp_RecordDeviceLog - trg_iotlog_alert compares it against thresholds."""
     device = db.get_or_404(IoTDevice, device_id)
     form = ReadingForm(prefix="reading")
     if form.validate_on_submit():
@@ -201,7 +226,7 @@ def add_reading(device_id):
             flash(str(exc), "error")
         else:
             if alert is not None:
-                flash(f"{entry.type} {entry.value:g} is out of range — {alert.severity} alert raised.", "warning")
+                flash(f"{entry.type} {entry.value:g} is out of range ({alert.severity} alert created).", "warning")
             else:
                 flash(f"Reading logged: {entry.type} {entry.value:g} {entry.unit or ''}.", "success")
     else:
@@ -213,7 +238,13 @@ def add_reading(device_id):
 def alerts():
     status_filter = request.args.get("status", "open")
     severity = request.args.get("severity", "")
-    query = Alert.query
+    query = Alert.query.options(
+        joinedload(Alert.threshold),
+        joinedload(Alert.acknowledged_by),
+        joinedload(Alert.log).joinedload(Log.device).selectinload(IoTDevice.transfers).options(
+            joinedload(DeviceTransfer.patient), joinedload(DeviceTransfer.department)
+        ),
+    )
     if status_filter == "open":
         query = query.filter(Alert.status != "Resolved")
     if severity:
@@ -235,7 +266,7 @@ def alerts():
 
 @bp.route("/alerts/<int:alert_id>/acknowledge", methods=["POST"])
 def acknowledge_alert(alert_id):
-    """sp_AcknowledgeAlert — 'Unreviewed' -> 'ConfirmedByNurse'."""
+    """sp_AcknowledgeAlert - 'Unreviewed' -> 'ConfirmedByNurse'."""
     alert = db.get_or_404(Alert, alert_id)
     employee_id = request.form.get("employeeID", type=int) or (g.user.employee_id if g.user else None)
     try:
@@ -259,7 +290,7 @@ def resolve_alert(alert_id):
 @bp.route("/thresholds", methods=["GET", "POST"])
 def thresholds():
     form = ThresholdForm()
-    form.patientID.choices = patient_choices(blank="— hospital-wide (global) —")
+    form.patientID.choices = patient_choices(blank="All patients (global)")
     if form.validate_on_submit():
         if g.user.role not in ("Manager", "Doctor"):
             flash("Only doctors and managers can change alert thresholds.", "error")
@@ -276,12 +307,19 @@ def thresholds():
             except ops.OperationError as exc:
                 flash(str(exc), "error")
             else:
-                flash("Threshold saved — new readings are checked against it immediately.", "success")
+                flash("Threshold saved.", "success")
                 return redirect(url_for("iot.thresholds"))
     elif request.method == "POST":
         flash_form_errors(form)
-    rows = AlertThreshold.query.order_by(AlertThreshold.isGlobal.desc(), AlertThreshold.measurementType).all()
-    return render_template("iot/thresholds.html", thresholds=rows, form=form)
+    rows = (
+        AlertThreshold.query.options(joinedload(AlertThreshold.patient), joinedload(AlertThreshold.employee))
+        .order_by(AlertThreshold.isGlobal.desc(), AlertThreshold.measurementType)
+        .all()
+    )
+    alert_counts = dict(
+        db.session.query(Alert.alertThresholdID, db.func.count(Alert.id)).group_by(Alert.alertThresholdID).all()
+    )
+    return render_template("iot/thresholds.html", thresholds=rows, form=form, alert_counts=alert_counts)
 
 
 @bp.route("/thresholds/<int:threshold_id>/delete", methods=["POST"])

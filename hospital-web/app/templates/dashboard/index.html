@@ -1,231 +1,121 @@
 {% extends "shared/base.html" %}
 {% import "shared/macros.html" as ui %}
-{% block title %}Command Center{% endblock %}
+{% block title %}Dashboard{% endblock %}
 
 {% block content %}
-{% set hour = now.hour %}
-{% set greeting = "Good morning" if hour < 12 else ("Good afternoon" if hour < 18 else "Good evening") %}
-{% set first_name = current_user.display_name.replace('Dr. ', '').split(' ')[0] %}
-<div data-live-url="{{ url_for('dashboard.live') }}"></div>
-
-{% set page_title %}{{ greeting }}, <span class="grad">{{ first_name }}</span>{% endset %}
-{% call ui.page_header("Live status · " ~ now.strftime('%A %d %B %Y'), page_title, "Here's the hospital right now — beds, patient flow, vital-sign alarms and revenue, refreshed live from " ~ backend_label ~ ".") %}
-  {% if current_user.can('admissions') %}<a class="btn btn-ghost" href="{{ url_for('admissions.beds') }}">{{ ui.icon("bed") }} Bed board</a>{% endif %}
-  {% if current_user.can('appointments') %}<a class="btn btn-ghost" href="{{ url_for('appointments.create') }}">{{ ui.icon("calendar-plus") }} Book visit</a>{% endif %}
-  {% if current_user.can('admissions') %}<a class="btn" href="{{ url_for('admissions.create') }}">{{ ui.icon("plus") }} Admit patient</a>{% endif %}
+{% call ui.header("Dashboard", now.strftime("%A, %d %B %Y")) %}
+  {% if current_user.can('appointments') %}<a class="btn" href="{{ url_for('appointments.create') }}">New appointment</a>{% endif %}
+  {% if current_user.can('admissions') %}<a class="btn primary" href="{{ url_for('admissions.create') }}">Admit patient</a>{% endif %}
 {% endcall %}
 
-{# ---------------------------------------------------------------- KPIs #}
-<div class="grid grid-6 mb-3">
-  {{ ui.kpi("Bed occupancy", kpis.beds.occupancy, "bed", "critical" if kpis.beds.occupancy >= 85 else ("warn" if kpis.beds.occupancy >= 65 else "good"),
-            "<b data-live='beds.free'>" ~ kpis.beds.free ~ "</b>&nbsp;free · " ~ kpis.beds.reserved ~ " reserved of " ~ kpis.beds.total,
-            url_for('admissions.beds') if current_user.can('admissions') else None, count=kpis.beds.occupancy, suffix="%") }}
-  {{ ui.kpi("Inpatients", kpis.active_admissions, "user-check", "violet",
-            kpis.admissions_today ~ " admitted today", url_for('admissions.index') if current_user.can('admissions') else None,
-            spark=kpis.admissions_spark, count=kpis.active_admissions, live="active_admissions") }}
-  {{ ui.kpi("Today's visits", kpis.appointments_today, "calendar", "cyan",
-            "<b data-live='appointments_waiting'>" ~ kpis.appointments_waiting ~ "</b>&nbsp;in the waiting room",
-            url_for('appointments.index') if current_user.can('appointments') else None,
-            spark=kpis.appointments_spark, count=kpis.appointments_today, live="appointments_today") }}
-  {{ ui.kpi("Open alerts", kpis.alerts.total, "bell", "critical" if kpis.alerts.total else "good",
-            kpis.alerts.iot_by_severity.Critical ~ " critical vitals · " ~ kpis.alerts.lab ~ " lab · " ~ kpis.alerts.safety ~ " Rx",
-            url_for('iot.alerts') if current_user.can('iot') else None, count=kpis.alerts.total,
-            alarm=kpis.alerts.iot_by_severity.Critical > 0, live="alerts.total") }}
-  {{ ui.kpi("Pending Rx", kpis.pending_prescriptions, "pill", "warn",
-            kpis.low_stock ~ " storage location(s) low on stock",
-            url_for('pharmacy.index') if current_user.can('pharmacy') else None, count=kpis.pending_prescriptions, live="pending_prescriptions") }}
-  {{ ui.kpi("Collected · " ~ now.strftime('%b'), kpis.collected_month|money, "wallet", "good",
-            kpis.outstanding|money ~ " outstanding", url_for('financial.index') if current_user.can('financial') else None,
-            spark=kpis.revenue_spark, count=kpis.collected_month|round|int) }}
+{% set beds = numbers.beds %}
+<div class="stats">
+  {{ ui.stat("Free beds", beds.free ~ " / " ~ beds.total, beds.occupancy ~ "% occupied, " ~ beds.reserved ~ " reserved", url_for('admissions.beds') if current_user.can('admissions') else None) }}
+  {{ ui.stat("Inpatients", numbers.inpatients, numbers.admitted_today ~ " admitted today", url_for('admissions.index') if current_user.can('admissions') else None) }}
+  {{ ui.stat("Appointments today", numbers.appointments_today, None, url_for('appointments.index') if current_user.can('appointments') else None) }}
+  {{ ui.stat("Open alerts", badges.get('alerts_total', 0), badges.get('iot', 0) ~ " vitals, " ~ badges.get('lab', 0) ~ " lab, " ~ badges.get('safety', 0) ~ " drug", url_for('iot.alerts') if current_user.can('iot') else None, "bad" if badges.get('alerts_total') else None) }}
+  {{ ui.stat("Pending prescriptions", badges.get('rx', 0), None, url_for('pharmacy.index') if current_user.can('pharmacy') else None) }}
+  {{ ui.stat("Unpaid balance", numbers.outstanding|money, "patient share", url_for('financial.index') if current_user.can('financial') else None) }}
 </div>
 
-{# ------------------------------------------------------ flow + alerts #}
-<div class="grid grid-main mb-3">
-  <div class="card reveal">
-    <div class="card-head">
-      <div><h3 class="card-title">{{ ui.icon("trending-up") }} Patient flow</h3><p class="card-sub">Admissions vs. discharges · last 30 days</p></div>
-      {% if current_user.can('reports') %}<a class="card-link" href="{{ url_for('reports.index') }}">Reports {{ ui.icon("arrow-right", "i-sm") }}</a>{% endif %}
-    </div>
-    <div class="card-body">{{ ui.chart(charts.admissions, height_cls="tall") }}</div>
+<div class="cols-wide">
+  <div class="box">
+    <div class="box-head"><h2>Admissions and discharges, last 30 days</h2>{% if current_user.can('reports') %}<a href="{{ url_for('reports.index') }}">Reports</a>{% endif %}</div>
+    <div class="box-body">{{ ui.chart(trend) }}</div>
   </div>
 
-  <div class="card reveal">
-    <div class="card-head">
-      <div><h3 class="card-title">{{ ui.icon("bell") }} Alert center</h3><p class="card-sub">Unresolved vitals, lab &amp; prescription alerts</p></div>
-      <span class="pill {{ 'pill-critical pulse' if kpis.alerts.total else 'pill-good' }}">{{ kpis.alerts.total }} open</span>
-    </div>
-    <div class="card-body">
-      {% if kpis.alerts.total %}
-        {{ ui.chart(charts.alerts, height_cls="short") }}
-        <ul class="feed mt-2">
-          {% for item in feed[:4] %}
-          {% set t = {"Critical": "critical", "Moderate": "warn", "Normal": "good"}.get(item.severity, "info") %}
-          <a class="feed-item" href="{{ url_for(item.endpoint[0], **item.endpoint[1]) }}">
-            <span class="feed-icon t-{{ t }}">{{ ui.icon({"lab": "flask", "safety": "shield"}.get(item.kind, "heart-pulse")) }}</span>
-            <span class="feed-body"><span class="feed-title">{{ item.title }}</span><br><span class="feed-meta">{{ item.meta }} · {{ item.when|ago }}</span></span>
-            {{ ui.pill(item.severity) }}
-          </a>
-          {% endfor %}
-        </ul>
-      {% else %}
-        {{ ui.empty("All clear", "Every reading is within its threshold.", "check-circle") }}
-      {% endif %}
-    </div>
-  </div>
-</div>
-
-{# ------------------------------------------------------ live monitors #}
-{% if monitors %}
-<div class="card mb-3 reveal">
-  <div class="card-head">
-    <div><h3 class="card-title">{{ ui.icon("heart-pulse") }} Bedside monitors</h3><p class="card-sub">Latest IoT readings from devices assigned to admitted patients</p></div>
-    {% if current_user.can('iot') %}<a class="card-link" href="{{ url_for('iot.devices') }}">All devices {{ ui.icon("arrow-right", "i-sm") }}</a>{% endif %}
-  </div>
-  <div class="card-body">
-    <div class="monitor-grid">
-      {% for m in monitors %}
-      {% set hr = (m.latest|selectattr('type', 'equalto', 'HeartRate')|list) %}
-      <a class="monitor {{ 'alarm' if m.alarm }}" href="{{ url_for('iot.device_detail', device_id=m.device.id) if current_user.can('iot') else '#' }}">
-        <div class="monitor-head">
-          <div><div class="monitor-name">{{ m.patient.name if m.patient else 'Unassigned' }}</div><div class="monitor-meta">{{ m.device.type }} · bed {{ m.assignment.bedID or '—' }}</div></div>
-          {% if m.alarm %}<span class="pill pill-critical pulse">ALARM</span>{% else %}<span class="pill pill-good">STABLE</span>{% endif %}
-        </div>
-        <canvas data-ecg data-bpm="{{ hr[0].value if hr else 72 }}" data-alarm="{{ '1' if m.alarm else '0' }}"></canvas>
-        <div class="monitor-values">
-          {% for reading in m.latest %}
-          {% set bad = reading.alerts|selectattr('status', 'ne', 'Resolved')|list %}
-          <div class="monitor-value {{ 'bad' if bad }}"><div class="k">{{ ui.vital_label(reading.type) }}</div><div class="v">{{ reading.value|num }}<small>{{ reading.unit or '' }}</small></div></div>
-          {% endfor %}
-        </div>
-      </a>
+  <div class="box">
+    <div class="box-head"><h2>Open alerts</h2></div>
+    {% if alerts %}
+    <ul class="list box-body">
+      {% for a in alerts %}
+      <li>
+        <div class="grow"><a href="{{ url_for(a.endpoint) }}">{{ a.text }}</a><div class="small faint">{{ a.kind }}{% if a.detail %} · {{ a.detail }}{% endif %}</div></div>
+        <div class="right">{{ ui.badge(a.severity) }}<div class="small faint">{{ a.when|ago }}</div></div>
+      </li>
       {% endfor %}
-    </div>
+    </ul>
+    {% else %}{{ ui.empty("No open alerts.") }}{% endif %}
   </div>
 </div>
-{% endif %}
 
-{# ------------------------------------------------------------ bed board #}
-<div class="card mb-3 reveal">
-  <div class="card-head">
-    <div><h3 class="card-title">{{ ui.icon("bed") }} Live bed board</h3><p class="card-sub">{{ kpis.beds.occupied }} occupied · {{ kpis.beds.reserved }} reserved · {{ kpis.beds.free }} free — hover a bed for details, click to open the stay or admit</p></div>
-    <div class="row">
-      <div class="legend hide-mobile">
-        <span><i class="dot dot-good"></i>Free</span><span><i class="dot dot-warn"></i>Reserved</span><span><i class="dot dot-critical"></i>Occupied</span>
-      </div>
-      {% if current_user.can('admissions') %}<a class="card-link" href="{{ url_for('admissions.beds') }}">Full board {{ ui.icon("arrow-right", "i-sm") }}</a>{% endif %}
-    </div>
+<div class="cols">
+  <div class="box">
+    <div class="box-head"><h2>Today's appointments</h2>{% if current_user.can('appointments') %}<a href="{{ url_for('appointments.index') }}">All appointments</a>{% endif %}</div>
+    {% if appointments %}
+    <div class="table-wrap"><table class="table">
+      <thead><tr><th>Time</th><th>Patient</th><th>Doctor</th><th>Status</th></tr></thead>
+      <tbody>
+        {% for a in appointments %}
+        <tr>
+          <td class="nowrap">{{ a.time|hm }}</td>
+          <td>{{ a.patient.name if a.patient else '-' }}</td>
+          <td>{{ a.employee.name if a.employee else '-' }}<div class="sub">{{ a.department.name if a.department else '' }}</div></td>
+          <td>{{ ui.badge(a.stage) }}</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table></div>
+    {% else %}{{ ui.empty("No appointments today.") }}{% endif %}
   </div>
-  <div class="card-body">
-    {% if board %}
-    <div class="ward-grid">
-      {% for ward in board %}
-      <div class="ward">
-        <div class="ward-head">
-          <span class="ward-name">{{ ward.department.name }} <span class="faint small">· {{ ward.department.type or '' }}</span></span>
-          <span class="ward-meta"><span class="mono">{{ ward.occupied }}/{{ ward.total }}</span><span class="progress {{ 'critical' if ward.occupancy >= 85 else ('warn' if ward.occupancy >= 65 else 'good') }}"><span style="width: {{ ward.occupancy }}%"></span></span></span>
-        </div>
-        <div class="bed-grid">
-          {% for cell in ward.cells %}
-          {% set adm = cell.admission %}
-          <a class="bed bed-{{ (cell.bed.status or 'Free')|lower }}"
-             href="{{ url_for('admissions.detail', admission_id=adm.id) if adm and current_user.can('admissions') else (url_for('admissions.create', bed=cell.bed.id) if cell.bed.status == 'Free' and current_user.can('admissions') else '#') }}"
-             data-tip="Bed {{ cell.bed.id }} · Room {{ cell.bed.room or '—' }}
-{% if adm and adm.patient %}{{ adm.patient.name }}
-since {{ adm.entrydate|d }} · {{ adm.length_of_stay_days or 0 }}d{% else %}{{ cell.bed.status }}{% endif %}">
-            <span class="bed-top"><span>#{{ cell.bed.id }}</span>{{ ui.icon("bed") }}</span>
-            <span class="bed-who">{{ adm.patient.name.split(' ')[0] if adm and adm.patient else (cell.bed.status or 'Free') }}</span>
-            <span class="bed-room">Room {{ cell.bed.room or '—' }}</span>
-          </a>
-          {% endfor %}
-        </div>
-      </div>
+
+  <div class="box">
+    <div class="box-head"><h2>Beds by department</h2>{% if current_user.can('admissions') %}<a href="{{ url_for('admissions.beds') }}">Bed board</a>{% endif %}</div>
+    {% if occupancy %}
+    <div class="table-wrap"><table class="table">
+      <thead><tr><th>Department</th><th class="num">Occupied</th><th class="num">Free</th><th style="width:35%"></th></tr></thead>
+      <tbody>
+        {% for d in occupancy %}
+        <tr>
+          <td>{{ d.name }}</td>
+          <td class="num">{{ d.Occupied }}/{{ d.total }}</td>
+          <td class="num">{{ d.Free }}</td>
+          <td><div class="bar {{ 'critical' if d.occupancy >= 85 else ('warn' if d.occupancy >= 65 else 'good') }}"><span style="width: {{ d.occupancy }}%"></span></div></td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table></div>
+    {% else %}{{ ui.empty("No beds registered.") }}{% endif %}
+  </div>
+</div>
+
+<div class="cols">
+  <div class="box">
+    <div class="box-head"><h2>Latest vital signs</h2>{% if current_user.can('iot') %}<a href="{{ url_for('iot.devices') }}">Devices</a>{% endif %}</div>
+    {% if vitals %}
+    <div class="table-wrap"><table class="table">
+      <thead><tr><th>Patient</th><th>Readings</th><th>Time</th></tr></thead>
+      <tbody>
+        {% for v in vitals %}
+        <tr>
+          <td>{{ v.assignment.patient.name }}<div class="sub">{{ v.assignment.device.type if v.assignment.device else '' }}{% if v.assignment.bedID %}, bed {{ v.assignment.bedID }}{% endif %}</div></td>
+          <td>
+            {% for r in v.readings %}
+              {% set bad = r.alerts|selectattr('status', 'ne', 'Resolved')|list %}
+              <span class="nowrap {{ 'bad-text' if bad }}">{{ ui.vital(r.type) }} {{ r.value|num }}{{ ' ' ~ r.unit if r.unit }}</span>{{ ',' if not loop.last }}
+            {% endfor %}
+          </td>
+          <td class="nowrap">{{ v.last|ago }}{% if v.alarm %}<div>{{ ui.badge('Critical', 'Alarm') }}</div>{% endif %}</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table></div>
+    {% else %}{{ ui.empty("No devices are assigned to patients.") }}{% endif %}
+  </div>
+
+  <div class="box">
+    <div class="box-head"><h2>Surgeries</h2>{% if current_user.can('surgery') %}<a href="{{ url_for('surgery.index') }}">Operating rooms</a>{% endif %}</div>
+    {% if surgeries %}
+    <ul class="list box-body">
+      {% for s in surgeries %}
+      <li>
+        <span class="when">{{ s.scheduledStart|dt('%d %b %H:%M') }}</span>
+        <div class="grow">{{ s.procedureName or 'Procedure' }}<div class="small faint">{{ s.patient.name if s.patient else '' }}, {{ s.operating_room.roomNumber if s.operating_room else '' }}</div></div>
+        {{ ui.badge(s.status) }}
+      </li>
       {% endfor %}
-    </div>
-    {% else %}
-      {{ ui.empty("No beds registered yet", "Add rows to the bed table to see the board fill in.", "bed") }}
-    {% endif %}
-  </div>
-</div>
-
-{# --------------------------------------------- visits / OR / activity #}
-<div class="grid grid-3 mb-3">
-  <div class="card reveal">
-    <div class="card-head">
-      <div><h3 class="card-title">{{ ui.icon("calendar") }} Today's visits</h3><p class="card-sub">Check-in → visit → check-out</p></div>
-      {% if current_user.can('appointments') %}<a class="card-link" href="{{ url_for('appointments.index') }}">Open {{ ui.icon("arrow-right", "i-sm") }}</a>{% endif %}
-    </div>
-    <div class="card-body">
-      {% if todays_appointments %}
-      <ul class="list">
-        {% for a in todays_appointments %}
-        <li class="list-item">
-          <span class="mono small" style="width:46px">{{ a.time|hm }}</span>
-          {{ ui.avatar(a.patient.name if a.patient else '?', "sm") }}
-          <div class="grow"><div class="t truncate">{{ a.patient.name if a.patient else '—' }}</div><div class="m truncate">{{ a.employee.name if a.employee else '—' }} · {{ a.department.name if a.department else '' }}</div></div>
-          {{ ui.pill(a.stage) }}
-        </li>
-        {% endfor %}
-      </ul>
-      {% else %}
-        {{ ui.empty("No visits today", "Booked appointments for today show up here.", "calendar") }}
-      {% endif %}
-    </div>
-  </div>
-
-  <div class="card reveal">
-    <div class="card-head">
-      <div><h3 class="card-title">{{ ui.icon("scalpel") }} Operating rooms</h3><p class="card-sub">Scheduled &amp; in-progress surgeries</p></div>
-      {% if current_user.can('surgery') %}<a class="card-link" href="{{ url_for('surgery.index') }}">OR board {{ ui.icon("arrow-right", "i-sm") }}</a>{% endif %}
-    </div>
-    <div class="card-body">
-      {% if surgeries %}
-      <ul class="list">
-        {% for s in surgeries %}
-        <li class="list-item">
-          <span class="feed-icon t-{{ 'critical' if s.status == 'InProgress' else 'cyan' }}">{{ ui.icon("scalpel") }}</span>
-          <div class="grow"><div class="t truncate">{{ s.procedureName or 'Procedure' }}</div><div class="m truncate">{{ s.patient.name if s.patient else '' }} · {{ s.operating_room.roomNumber if s.operating_room else '' }} · {{ s.scheduledStart|dt('%d %b %H:%M') }}</div></div>
-          {{ ui.pill(s.status, cls='pulse' if s.status == 'InProgress' else '') }}
-        </li>
-        {% endfor %}
-      </ul>
-      {% else %}
-        {{ ui.empty("No surgeries queued", "Schedule one from the Surgery & OR page.", "scalpel") }}
-      {% endif %}
-    </div>
-  </div>
-
-  <div class="card reveal">
-    <div class="card-head"><div><h3 class="card-title">{{ ui.icon("activity") }} Recent activity</h3><p class="card-sub">Admissions, results, payments, surgeries</p></div></div>
-    <div class="card-body">
-      {% if activity %}
-      <ul class="timeline">
-        {% for e in activity[:7] %}
-        <li class="tl-item">
-          <span class="tl-icon t-{{ e.tone }}">{{ ui.icon(e.icon) }}</span>
-          <div class="tl-body"><a class="tl-title" href="{{ url_for(e.endpoint[0], **e.endpoint[1]) }}" style="color:inherit">{{ e.title }}</a><div class="tl-meta truncate">{{ e.meta }}</div></div>
-          <span class="tl-when">{{ e.when|ago }}</span>
-        </li>
-        {% endfor %}
-      </ul>
-      {% else %}
-        {{ ui.empty("Quiet so far", "New events will stream in here.", "activity") }}
-      {% endif %}
-    </div>
-  </div>
-</div>
-
-<div class="grid grid-3">
-  <div class="card reveal">
-    <div class="card-head"><div><h3 class="card-title">{{ ui.icon("building") }} Occupancy by department</h3><p class="card-sub">vw_DepartmentBedCapacity</p></div></div>
-    <div class="card-body">{{ ui.chart(charts.occupancy) }}</div>
-  </div>
-  <div class="card reveal">
-    <div class="card-head"><div><h3 class="card-title">{{ ui.icon("calendar") }} Appointment outlook</h3><p class="card-sub">Past week + week ahead · today highlighted</p></div></div>
-    <div class="card-body">{{ ui.chart(charts.appointments) }}</div>
-  </div>
-  <div class="card reveal">
-    <div class="card-head"><div><h3 class="card-title">{{ ui.icon("wallet") }} Revenue collected</h3><p class="card-sub">Payments received · last 14 days</p></div></div>
-    <div class="card-body">{{ ui.chart(charts.revenue) }}</div>
+    </ul>
+    {% else %}{{ ui.empty("No surgeries scheduled.") }}{% endif %}
   </div>
 </div>
 {% endblock %}

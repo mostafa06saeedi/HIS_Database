@@ -4,7 +4,7 @@ Backend awareness.
 The real deployment is SQL Server, where the T-SQL triggers from
 triggers.sql / phase2_triggers.sql keep bed status, alerts and running
 totals correct. The offline demo runs on SQLite, which can't execute those
-triggers — so the app re-creates their effect in Python, but *only* there.
+triggers - so the app re-creates their effect in Python, but *only* there.
 Doing it on SQL Server as well would double-apply (e.g. inventory reduced
 twice) or trip the triggers' own validation.
 """

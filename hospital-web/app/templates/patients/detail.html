@@ -4,208 +4,144 @@
 
 {% block content %}
 {% set active = patient.active_admission %}
-{# ------------------------------------------------------------ hero #}
-<div class="card glow mb-3 reveal">
-  <div class="profile-hero">
-    {{ ui.avatar(patient.name, "xl") }}
-    <div class="who">
-      <div class="row wrap" style="gap:10px">
-        <h1>{{ patient.name }}</h1>
-        {% if active %}{{ ui.pill('Occupied', 'Admitted · bed ' ~ active.bedID, cls='pulse') }}{% else %}{{ ui.pill('muted', 'Outpatient') }}{% endif %}
-        {% if allergies %}{{ ui.pill('Severe' if allergies|selectattr('severity', 'equalto', 'Severe')|list else 'Moderate', allergies|length ~ ' allerg' ~ ('y' if allergies|length == 1 else 'ies')) }}{% endif %}
-      </div>
-      <div class="profile-meta">
-        <span>{{ ui.icon("id", "i-sm") }} <code>{{ patient.nationalID }}</code></span>
-        <span>{{ ui.icon("user", "i-sm") }} {{ patient.age if patient.age is not none else '—' }} y · {{ patient.gender or '—' }}</span>
-        <span>{{ ui.icon("calendar", "i-sm") }} born {{ patient.datebirth|d }}</span>
-        {% if patient.phone %}<span>{{ ui.icon("phone", "i-sm") }} {{ patient.phone }}</span>{% endif %}
-        {% if patient.address %}<span>{{ ui.icon("map-pin", "i-sm") }} {{ patient.address }}</span>{% endif %}
-        <span>{{ ui.icon("shield", "i-sm") }} {{ patient.insurance.name ~ ' · ' ~ (patient.insurance.coveragepercent|int) ~ '%' if patient.insurance else 'No insurance' }}</span>
-      </div>
-    </div>
-    <div class="page-actions">
-      <a class="btn btn-ghost btn-sm" href="{{ url_for('patients.edit', national_id=patient.nationalID) }}">{{ ui.icon("edit") }} Edit</a>
-      {% if current_user.can('appointments') %}<a class="btn btn-ghost btn-sm" href="{{ url_for('appointments.create', patient=patient.nationalID) }}">{{ ui.icon("calendar-plus") }} Book</a>{% endif %}
-      {% if current_user.can('lab') %}<a class="btn btn-ghost btn-sm" href="{{ url_for('lab.create', patient=patient.nationalID) }}">{{ ui.icon("flask") }} Lab order</a>{% endif %}
-      {% if current_user.can('pharmacy') %}<a class="btn btn-ghost btn-sm" href="{{ url_for('pharmacy.create', patient=patient.nationalID) }}">{{ ui.icon("pill") }} Prescribe</a>{% endif %}
-      {% if active and current_user.can('admissions') %}
-        <a class="btn btn-sm" href="{{ url_for('admissions.detail', admission_id=active.id) }}">{{ ui.icon("bed") }} Admission #{{ active.id }}</a>
-      {% elif current_user.can('admissions') %}
-        <a class="btn btn-sm" href="{{ url_for('admissions.create', patient=patient.nationalID) }}">{{ ui.icon("bed") }} Admit</a>
-      {% endif %}
-    </div>
-  </div>
-</div>
+{% call ui.header(patient.name, patient.nationalID ~ ", " ~ (patient.age if patient.age is not none else "?") ~ " years, " ~ ((patient.gender or "gender not set")|lower)) %}
+  <a class="btn" href="{{ url_for('patients.edit', national_id=patient.nationalID) }}">Edit</a>
+  {% if current_user.can('appointments') %}<a class="btn" href="{{ url_for('appointments.create', patient=patient.nationalID) }}">New appointment</a>{% endif %}
+  {% if current_user.can('lab') %}<a class="btn" href="{{ url_for('lab.create', patient=patient.nationalID) }}">Lab request</a>{% endif %}
+  {% if current_user.can('pharmacy') %}<a class="btn" href="{{ url_for('pharmacy.create', patient=patient.nationalID) }}">Prescribe</a>{% endif %}
+  {% if active and current_user.can('admissions') %}
+    <a class="btn primary" href="{{ url_for('admissions.detail', admission_id=active.id) }}">Admission #{{ active.id }}</a>
+  {% elif current_user.can('admissions') %}
+    <a class="btn primary" href="{{ url_for('admissions.create', patient=patient.nationalID) }}">Admit</a>
+  {% endif %}
+{% endcall %}
 
 {% if allergies %}
-<div class="banner t-critical mb-3 reveal">{{ ui.icon("alert") }}
-  <div><b>Allergy alert.</b>
-    {% for a in allergies %}{{ a.drug.name if a.drug else a.substanceName }} <span class="faint">({{ a.severity }}{{ ', ' ~ a.reaction if a.reaction }})</span>{{ ' · ' if not loop.last }}{% endfor %}
-    — checked automatically on every new prescription item.</div>
-</div>
+<div class="callout bad">Allergies: {% for a in allergies %}{{ a.drug.name if a.drug else a.substanceName }} ({{ a.severity|lower }}){{ ', ' if not loop.last }}{% endfor %}</div>
 {% endif %}
 
-<div class="stat-strip mb-3 reveal">
-  <div class="stat"><div class="stat-label">BMI</div><div class="stat-value">{{ record.bmi if record and record.bmi else '—' }} {% if record and record.bmi_band %}<span class="pill pill-{{ 'good' if record.bmi_band == 'Normal' else 'warn' }} no-dot" style="font-size:10.5px">{{ record.bmi_band }}</span>{% endif %}</div></div>
-  <div class="stat"><div class="stat-label">Blood pressure</div><div class="stat-value mono">{{ record.bloodpressure if record and record.bloodpressure else '—' }}</div></div>
-  <div class="stat"><div class="stat-label">Visits</div><div class="stat-value">{{ appointments|length }}</div></div>
-  <div class="stat"><div class="stat-label">Admissions</div><div class="stat-value">{{ admissions|length }}</div></div>
-  <div class="stat"><div class="stat-label">Diagnoses</div><div class="stat-value">{{ diagnoses|length }}</div></div>
-  <div class="stat"><div class="stat-label">Balance due</div><div class="stat-value {{ 'tone-critical' if balance > 0 else 'tone-good' }}">{{ balance|money(2) }}</div></div>
+<div class="box">
+  <div class="box-body">
+    <dl class="details">
+      <div><dt>Status</dt><dd>{% if active %}Admitted, bed {{ active.bedID }} (day {{ active.length_of_stay_days }}){% else %}Not admitted{% endif %}</dd></div>
+      <div><dt>Date of birth</dt><dd>{{ patient.datebirth|d }}</dd></div>
+      <div><dt>Phone</dt><dd>{{ patient.phone or '-' }}</dd></div>
+      <div><dt>Address</dt><dd>{{ patient.address or '-' }}</dd></div>
+      <div><dt>Insurance</dt><dd>{{ patient.insurance.name ~ ' (' ~ (patient.insurance.coveragepercent|int) ~ '%)' if patient.insurance else 'None' }}</dd></div>
+      <div><dt>BMI</dt><dd>{{ record.bmi ~ ' (' ~ record.bmi_band|lower ~ ')' if record and record.bmi else '-' }}</dd></div>
+      <div><dt>Blood pressure</dt><dd>{{ record.bloodpressure if record and record.bloodpressure else '-' }}</dd></div>
+      <div><dt>Balance due</dt><dd class="{{ 'bad-text' if balance > 0 }}">{{ balance|money(2) }}</dd></div>
+    </dl>
+  </div>
 </div>
 
-{# ------------------------------------------------------------ tabs #}
 <div>
   <div class="tabs" data-tabs>
-    <button class="tab" data-tab="overview">{{ ui.icon("activity", "i-sm") }} Overview</button>
-    <button class="tab" data-tab="clinical">{{ ui.icon("stethoscope", "i-sm") }} Clinical <span class="n">{{ diagnoses|length }}</span></button>
-    <button class="tab" data-tab="record">{{ ui.icon("file", "i-sm") }} Medical record</button>
-    <button class="tab" data-tab="encounters">{{ ui.icon("calendar", "i-sm") }} Encounters <span class="n">{{ appointments|length + admissions|length }}</span></button>
-    <button class="tab" data-tab="meds">{{ ui.icon("pill", "i-sm") }} Medications <span class="n">{{ prescriptions|length }}</span></button>
-    <button class="tab" data-tab="labs">{{ ui.icon("flask", "i-sm") }} Labs <span class="n">{{ lab_requests|length }}</span></button>
-    <button class="tab" data-tab="followups">{{ ui.icon("heart-pulse", "i-sm") }} Follow-ups <span class="n">{{ followups|length }}</span></button>
-    <button class="tab" data-tab="billing">{{ ui.icon("receipt", "i-sm") }} Billing <span class="n">{{ invoices|length }}</span></button>
+    <button class="tab" type="button" data-tab="history">History</button>
+    <button class="tab" type="button" data-tab="clinical">Diagnoses ({{ diagnoses|length }})</button>
+    <button class="tab" type="button" data-tab="record">Medical record</button>
+    <button class="tab" type="button" data-tab="visits">Visits ({{ appointments|length + admissions|length }})</button>
+    <button class="tab" type="button" data-tab="meds">Prescriptions ({{ prescriptions|length }})</button>
+    <button class="tab" type="button" data-tab="labs">Lab ({{ lab_requests|length }})</button>
+    <button class="tab" type="button" data-tab="followups">Follow-ups ({{ followups|length }})</button>
+    <button class="tab" type="button" data-tab="billing">Billing ({{ invoices|length }})</button>
   </div>
 
-  {# ---------------- overview #}
-  <section class="tab-panel" data-panel="overview">
-    <div class="grid grid-main">
-      <div class="card">
-        <div class="card-head"><div><h3 class="card-title">{{ ui.icon("activity") }} Care timeline</h3><p class="card-sub">Every encounter, diagnosis, order and result in one stream</p></div></div>
-        <div class="card-body">
-          {% if timeline %}
-          <ul class="timeline">
-            {% for e in timeline[:18] %}
-            <li class="tl-item">
-              <span class="tl-icon t-{{ e.tone|tone }}">{{ ui.icon(e.icon) }}</span>
-              <div class="tl-body">
-                {% if e.url %}<a class="tl-title" style="color:inherit" href="{{ e.url }}">{{ e.title }}</a>{% else %}<div class="tl-title">{{ e.title }}</div>{% endif %}
-                <div class="tl-meta">{{ e.meta }}</div>
-              </div>
-              <div class="text-right">
-                <div class="tl-when">{{ e.when|d }}</div>
-                {% if e.status %}<div class="mt-1">{{ ui.pill(e.status) }}</div>{% endif %}
-              </div>
-            </li>
-            {% endfor %}
-          </ul>
-          {% else %}{{ ui.empty("No history yet", "Appointments, admissions and orders will appear here.", "activity") }}{% endif %}
-        </div>
+  <section class="tab-panel" data-panel="history">
+    <div class="cols-wide">
+      <div class="box">
+        <div class="box-head"><h2>History</h2></div>
+        {% if timeline %}
+        <ul class="list box-body">
+          {% for e in timeline[:25] %}
+          <li>
+            <span class="when">{{ e.when|d }}</span>
+            <div class="grow">{% if e.url %}<a href="{{ e.url }}">{{ e.title }}</a>{% else %}{{ e.title }}{% endif %}<div class="small faint">{{ e.meta }}</div></div>
+            {% if e.status %}{{ ui.badge(e.status) }}{% endif %}
+          </li>
+          {% endfor %}
+        </ul>
+        {% else %}{{ ui.empty("No history yet.") }}{% endif %}
       </div>
 
-      <div class="stack">
-        <div class="card">
-          <div class="card-head"><div><h3 class="card-title">{{ ui.icon("heart-pulse") }} Latest vitals</h3><p class="card-sub">From IoT devices assigned to this patient</p></div></div>
-          <div class="card-body">
-            {% if vitals %}
-            <div class="grid grid-2" style="gap:10px">
-              {% for v in vitals %}
-              {% set bad = v.alerts|selectattr('status', 'ne', 'Resolved')|list %}
-              <div class="stat" style="border-radius:12px;border:1px solid var(--border)">
-                <div class="stat-label">{{ ui.vital_label(v.type) }}</div>
-                <div class="stat-value {{ 'tone-critical' if bad else '' }}">{{ v.value|num }} <span class="small faint">{{ v.unit or '' }}</span></div>
-                <div class="xs faint">{{ v.timestamp|ago }}</div>
-              </div>
-              {% endfor %}
-            </div>
-            {% for kind, spec in vital_charts.items() %}{% if loop.first %}<div class="mt-2">{{ ui.chart(spec, height_cls="short") }}</div>{% endif %}{% endfor %}
-            {% else %}{{ ui.empty("No device readings", "Assign a monitor from the IoT devices page.", "cpu") }}{% endif %}
-          </div>
-        </div>
-
-        <div class="card">
-          <div class="card-head"><h3 class="card-title">{{ ui.icon("calendar") }} Upcoming</h3></div>
-          <div class="card-body">
-            {% set upcoming = appointments|selectattr('is_open')|list %}
-            {% if upcoming %}
-            <ul class="list">
-              {% for a in upcoming[:4] %}
-              <li class="list-item"><span class="feed-icon t-cyan">{{ ui.icon("calendar") }}</span>
-                <div class="grow"><div class="t">{{ a.date|d }} · {{ a.time|hm }}</div><div class="m">{{ a.employee.name if a.employee else '' }} · {{ a.department.name if a.department else '' }}</div></div>
-                {{ ui.pill(a.status) }}</li>
-              {% endfor %}
-            </ul>
-            {% else %}<p class="dim small mb-0">No open appointments.</p>{% endif %}
-          </div>
-        </div>
+      <div class="box">
+        <div class="box-head"><h2>Latest vital signs</h2></div>
+        {% if vitals %}
+        <table class="table">
+          <tbody>
+            {% for v in vitals %}
+            {% set bad = v.alerts|selectattr('status', 'ne', 'Resolved')|list %}
+            <tr><td>{{ ui.vital(v.type) }}</td><td class="num {{ 'bad-text' if bad }}">{{ v.value|num }} {{ v.unit or '' }}</td><td class="small faint nowrap">{{ v.timestamp|ago }}</td></tr>
+            {% endfor %}
+          </tbody>
+        </table>
+        {% for kind, spec in vital_charts.items() %}{% if loop.first %}<div class="box-body"><div class="small muted" style="margin-bottom:4px">{{ ui.vital(kind) }}</div>{{ ui.chart(spec) }}</div>{% endif %}{% endfor %}
+        {% else %}{{ ui.empty("No device readings for this patient.") }}{% endif %}
       </div>
     </div>
   </section>
 
-  {# ---------------- clinical #}
   <section class="tab-panel" data-panel="clinical">
-    <div class="grid grid-main">
-      <div class="card">
-        <div class="card-head"><div><h3 class="card-title">{{ ui.icon("stethoscope") }} Diagnoses &amp; treatment outcomes</h3><p class="card-sub">ICD-10 coded · outcomes feed vw_TreatmentEffectiveness</p></div></div>
-        <div class="card-body">
-          {% if diagnoses %}
-          <ul class="list">
-            {% for d in diagnoses %}
-            <li class="list-item" style="align-items:flex-start">
-              <span class="feed-icon t-info">{{ ui.icon("stethoscope") }}</span>
-              <div class="grow">
-                <div class="t"><code>{{ d.icd.code if d.icd else '—' }}</code> {{ d.icd.name if d.icd else '' }}</div>
-                <div class="m">{{ d.description or 'No note' }} · {{ 'appointment' if d.appointmentID else 'admission' }} {{ d.encounter_date|d }}</div>
-                {% for o in outcomes_by_diagnosis.get(d.id, []) %}
-                <div class="row mt-1 small">{{ ui.pill(o.outcomeStatus) }}<span class="faint">{{ o.evaluatedDate|d }}{% if o.evaluated_by %} · {{ o.evaluated_by.name }}{% endif %}{% if o.complicationNote %} · {{ o.complicationNote }}{% endif %}</span></div>
-                {% endfor %}
-                <details class="mt-1">
-                  <summary class="small" style="cursor:pointer;color:var(--cyan)">+ Record outcome</summary>
-                  <form method="post" action="{{ url_for('patients.add_outcome', national_id=patient.nationalID, diagnosis_id=d.id) }}" class="mt-1">
-                    {{ outcome_form.hidden_tag() }}
-                    <div class="form-grid">
-                      {{ ui.field(outcome_form.outcomeStatus) }}
-                      {{ ui.field(outcome_form.evaluatedbyemployeeID) }}
-                      {{ ui.field(outcome_form.complicationICD_ID) }}
-                      {{ ui.field(outcome_form.complicationNote) }}
-                    </div>
-                    <button class="btn btn-sm" type="submit">{{ ui.icon("check") }} Save outcome</button>
-                  </form>
-                </details>
-              </div>
-            </li>
+    <div class="cols-wide">
+      <div class="box">
+        <div class="box-head"><h2>Diagnoses</h2></div>
+        {% if diagnoses %}
+        <ul class="list box-body">
+          {% for d in diagnoses %}
+          <li style="display:block">
+            <div><b class="mono">{{ d.icd.code if d.icd else '-' }}</b> {{ d.icd.name if d.icd else '' }} <span class="small faint">({{ d.encounter_date|d }}, {{ 'appointment' if d.appointmentID else 'admission' }})</span></div>
+            {% if d.description %}<div class="small muted">{{ d.description }}</div>{% endif %}
+            {% for o in outcomes_by_diagnosis.get(d.id, []) %}
+            <div class="small">Outcome: {{ ui.badge(o.outcomeStatus) }} {{ o.evaluatedDate|d }}{% if o.evaluated_by %}, {{ o.evaluated_by.name }}{% endif %}{% if o.complicationNote %}, {{ o.complicationNote }}{% endif %}</div>
             {% endfor %}
-          </ul>
-          {% else %}{{ ui.empty("No diagnoses yet", "Record one below against an appointment or admission.", "stethoscope") }}{% endif %}
-        </div>
+            <details>
+              <summary>Add outcome</summary>
+              <form method="post" action="{{ url_for('patients.add_outcome', national_id=patient.nationalID, diagnosis_id=d.id) }}">
+                {{ outcome_form.hidden_tag() }}
+                <div class="form-row">{{ ui.field(outcome_form.outcomeStatus) }}{{ ui.field(outcome_form.evaluatedbyemployeeID) }}{{ ui.field(outcome_form.complicationICD_ID) }}{{ ui.field(outcome_form.complicationNote) }}</div>
+                <button class="btn sm primary" type="submit">Save outcome</button>
+              </form>
+            </details>
+          </li>
+          {% endfor %}
+        </ul>
+        {% else %}{{ ui.empty("No diagnoses recorded.") }}{% endif %}
       </div>
 
-      <div class="stack">
-        <div class="card">
-          <div class="card-head"><h3 class="card-title">{{ ui.icon("plus") }} Add diagnosis</h3></div>
-          <div class="card-body">
+      <div>
+        <div class="box">
+          <div class="box-head"><h2>Add diagnosis</h2></div>
+          <div class="box-body">
             {% if diagnosis_form.encounter.choices|length > 1 %}
             <form method="post" action="{{ url_for('patients.add_diagnosis', national_id=patient.nationalID) }}">
               {{ diagnosis_form.hidden_tag() }}
               {{ ui.field(diagnosis_form.encounter) }}
               {{ ui.field(diagnosis_form.icdID) }}
-              {{ ui.field(diagnosis_form.description, attrs={"placeholder": "Optional clinical note"}) }}
-              <button class="btn btn-sm" type="submit">{{ ui.icon("check") }} Save diagnosis</button>
+              {{ ui.field(diagnosis_form.description) }}
+              <button class="btn sm primary" type="submit">Save diagnosis</button>
             </form>
-            {% else %}<p class="dim small mb-0">This patient has no appointments or admissions to attach a diagnosis to yet.</p>{% endif %}
+            {% else %}<p class="note">The patient needs an appointment or admission first.</p>{% endif %}
           </div>
         </div>
 
-        <div class="card">
-          <div class="card-head"><div><h3 class="card-title">{{ ui.icon("alert") }} Allergies</h3><p class="card-sub">Checked by trg_prescriptionitem_safety_check</p></div></div>
-          <div class="card-body">
+        <div class="box">
+          <div class="box-head"><h2>Allergies</h2></div>
+          <div class="box-body">
             {% if allergies %}
             <ul class="list">
               {% for a in allergies %}
-              <li class="list-item"><span class="feed-icon t-{{ a.severity|tone }}">{{ ui.icon("alert") }}</span>
-                <div class="grow"><div class="t">{{ a.drug.name if a.drug else a.substanceName }}</div><div class="m">{{ a.reaction or 'reaction not recorded' }} · {{ a.recordedDate|d }}</div></div>
-                {{ ui.pill(a.severity) }}</li>
+              <li><div class="grow">{{ a.drug.name if a.drug else a.substanceName }}<div class="small faint">{{ a.reaction or 'reaction not recorded' }}</div></div>{{ ui.badge(a.severity) }}</li>
               {% endfor %}
             </ul>
-            {% else %}<p class="dim small">No known allergies.</p>{% endif %}
-            <details class="mt-1">
-              <summary class="small" style="cursor:pointer;color:var(--cyan)">+ Record allergy</summary>
-              <form method="post" action="{{ url_for('patients.add_allergy', national_id=patient.nationalID) }}" class="mt-1">
+            {% else %}<p class="note">No known allergies.</p>{% endif %}
+            <details>
+              <summary>Add allergy</summary>
+              <form method="post" action="{{ url_for('patients.add_allergy', national_id=patient.nationalID) }}">
                 {{ allergy_form.hidden_tag() }}
                 {{ ui.field(allergy_form.drugID) }}
-                {{ ui.field(allergy_form.substanceName, attrs={"placeholder": "e.g. Latex, peanuts"}) }}
-                <div class="form-grid">{{ ui.field(allergy_form.severity) }}{{ ui.field(allergy_form.reaction) }}</div>
-                <button class="btn btn-sm" type="submit">{{ ui.icon("check") }} Save allergy</button>
+                {{ ui.field(allergy_form.substanceName, help="Only if it isn't a drug from the list.") }}
+                <div class="form-row">{{ ui.field(allergy_form.severity) }}{{ ui.field(allergy_form.reaction) }}</div>
+                <button class="btn sm primary" type="submit">Save allergy</button>
               </form>
             </details>
           </div>
@@ -214,177 +150,144 @@
     </div>
   </section>
 
-  {# ---------------- medical record #}
   <section class="tab-panel" data-panel="record">
-    <div class="card form-card">
-      <div class="card-head"><div><h3 class="card-title">{{ ui.icon("file") }} Medical record</h3><p class="card-sub">One record per patient (UQ_medicalrecord_patientID)</p></div></div>
-      <div class="card-body">
+    <div class="box form">
+      <div class="box-body">
         <form method="post" action="{{ url_for('patients.save_medical_record', national_id=patient.nationalID) }}">
           {{ record_form.hidden_tag() }}
-          <div class="form-grid">
-            {{ ui.field(record_form.preMedicalRecord) }}
-            {{ ui.field(record_form.predrugconsumption) }}
-          </div>
-          <div class="form-grid-3">
-            {{ ui.field(record_form.weight) }}
-            {{ ui.field(record_form.height) }}
-            {{ ui.field(record_form.bloodpressure, attrs={"placeholder": "120/80"}) }}
-          </div>
-          <div class="form-grid">{{ ui.field(record_form.smokingHistory) }}</div>
-          <div class="form-actions"><button class="btn" type="submit">{{ ui.icon("check") }} Save medical record</button></div>
+          <div class="form-row">{{ ui.field(record_form.preMedicalRecord) }}{{ ui.field(record_form.predrugconsumption) }}</div>
+          <div class="form-row-3">{{ ui.field(record_form.weight) }}{{ ui.field(record_form.height) }}{{ ui.field(record_form.bloodpressure, attrs={"placeholder": "120/80"}) }}</div>
+          <div class="form-row">{{ ui.field(record_form.smokingHistory) }}</div>
+          <button class="btn primary" type="submit">Save medical record</button>
         </form>
       </div>
     </div>
   </section>
 
-  {# ---------------- encounters #}
-  <section class="tab-panel" data-panel="encounters">
-    <div class="grid grid-2">
-      <div class="card card-flush">
-        <div class="card-head"><h3 class="card-title">{{ ui.icon("calendar") }} Appointments</h3></div>
-        <div class="card-body mt-1">
-          {% if appointments %}
-          <div class="table-wrap"><table class="table table-compact">
-            <thead><tr><th>Date</th><th>Doctor</th><th>Type</th><th>Wait</th><th>Status</th></tr></thead>
-            <tbody>
-              {% for a in appointments %}
-              <tr><td class="mono">{{ a.date|d }} {{ a.time|hm }}</td><td>{{ a.employee.name if a.employee else '—' }}<div class="cell-sub">{{ a.department.name if a.department else '' }}</div></td>
-                <td>{{ a.appointment_type|status_label }}</td><td class="mono">{{ a.wait_minutes ~ 'm' if a.wait_minutes is not none else '—' }}</td><td>{{ ui.pill(a.status) }}</td></tr>
-              {% endfor %}
-            </tbody>
-          </table></div>
-          {% else %}{{ ui.empty("No appointments", "", "calendar") }}{% endif %}
-        </div>
+  <section class="tab-panel" data-panel="visits">
+    <div class="cols">
+      <div class="box">
+        <div class="box-head"><h2>Appointments</h2></div>
+        {% if appointments %}
+        <div class="table-wrap"><table class="table">
+          <thead><tr><th>Date</th><th>Doctor</th><th>Type</th><th>Status</th></tr></thead>
+          <tbody>
+            {% for a in appointments %}
+            <tr><td class="nowrap">{{ a.date|d }} {{ a.time|hm }}</td><td>{{ a.employee.name if a.employee else '-' }}<div class="sub">{{ a.department.name if a.department else '' }}</div></td><td>{{ a.appointment_type|status_label }}</td><td>{{ ui.badge(a.status) }}</td></tr>
+            {% endfor %}
+          </tbody>
+        </table></div>
+        {% else %}{{ ui.empty("No appointments.") }}{% endif %}
       </div>
-      <div class="card card-flush">
-        <div class="card-head"><h3 class="card-title">{{ ui.icon("bed") }} Admissions</h3></div>
-        <div class="card-body mt-1">
-          {% if admissions %}
-          <div class="table-wrap"><table class="table table-compact">
-            <thead><tr><th>#</th><th>Stay</th><th>Bed</th><th>Reason</th><th>Status</th></tr></thead>
-            <tbody>
-              {% for a in admissions %}
-              <tr data-href="{{ url_for('admissions.detail', admission_id=a.id) }}"><td class="mono">#{{ a.id }}</td><td class="mono">{{ a.entrydate|d }}<div class="cell-sub">{{ a.length_of_stay_days }} day(s)</div></td>
-                <td class="mono">{{ a.bedID or '—' }}</td><td class="truncate" style="max-width:200px">{{ a.reason or '—' }}</td><td>{{ ui.pill('Active' if a.is_active else 'Completed', 'Active' if a.is_active else 'Discharged') }}</td></tr>
-              {% endfor %}
-            </tbody>
-          </table></div>
-          {% else %}{{ ui.empty("No admissions", "", "bed") }}{% endif %}
-        </div>
+      <div class="box">
+        <div class="box-head"><h2>Admissions</h2></div>
+        {% if admissions %}
+        <div class="table-wrap"><table class="table">
+          <thead><tr><th>#</th><th>Entry</th><th>Days</th><th>Reason</th><th></th></tr></thead>
+          <tbody>
+            {% for a in admissions %}
+            <tr data-href="{{ url_for('admissions.detail', admission_id=a.id) }}"><td><a href="{{ url_for('admissions.detail', admission_id=a.id) }}">{{ a.id }}</a></td><td class="nowrap">{{ a.entrydate|d }}</td><td class="num">{{ a.length_of_stay_days }}</td><td>{{ a.reason or '-' }}</td><td>{{ ui.badge('Active', 'Active') if a.is_active else '' }}</td></tr>
+            {% endfor %}
+          </tbody>
+        </table></div>
+        {% else %}{{ ui.empty("No admissions.") }}{% endif %}
       </div>
     </div>
   </section>
 
-  {# ---------------- medications #}
   <section class="tab-panel" data-panel="meds">
-    <div class="card card-flush">
-      <div class="card-head"><div><h3 class="card-title">{{ ui.icon("pill") }} Drug history</h3><p class="card-sub">All prescriptions (vw_PatientDrugHistory)</p></div>
-        {% if current_user.can('pharmacy') %}<a class="btn btn-sm" href="{{ url_for('pharmacy.create', patient=patient.nationalID) }}">{{ ui.icon("plus") }} New prescription</a>{% endif %}</div>
-      <div class="card-body mt-1">
-        {% if prescriptions %}
-        <div class="table-wrap"><table class="table">
-          <thead><tr><th>#</th><th>Date</th><th>Drugs</th><th>Prescribed by</th><th>Status</th></tr></thead>
-          <tbody>
-            {% for p in prescriptions %}
-            <tr {% if current_user.can('pharmacy') %}data-href="{{ url_for('pharmacy.detail', prescription_id=p.id) }}"{% endif %}>
-              <td class="mono">#{{ p.id }}</td><td class="mono">{{ p.date|d }}</td>
-              <td>{% for item in p.items %}<span class="tag">{{ item.drug.name if item.drug else '?' }} · {{ item.dose or '' }}</span> {% endfor %}</td>
-              <td>{{ p.employee.name if p.employee else '—' }}</td><td>{{ ui.pill(p.status) }}</td></tr>
-            {% endfor %}
-          </tbody>
-        </table></div>
-        {% else %}{{ ui.empty("No prescriptions", "", "pill") }}{% endif %}
-      </div>
+    <div class="box">
+      {% if prescriptions %}
+      <div class="table-wrap"><table class="table">
+        <thead><tr><th>#</th><th>Date</th><th>Drugs</th><th>Doctor</th><th>Status</th></tr></thead>
+        <tbody>
+          {% for p in prescriptions %}
+          <tr {% if current_user.can('pharmacy') %}data-href="{{ url_for('pharmacy.detail', prescription_id=p.id) }}"{% endif %}>
+            <td>{{ p.id }}</td><td class="nowrap">{{ p.date|d }}</td>
+            <td>{% for item in p.items %}{{ item.drug.name if item.drug else '?' }}{{ ' ' ~ item.dose if item.dose }}{{ '; ' if not loop.last }}{% endfor %}</td>
+            <td>{{ p.employee.name if p.employee else '-' }}</td><td>{{ ui.badge(p.status) }}</td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table></div>
+      {% else %}{{ ui.empty("No prescriptions.") }}{% endif %}
     </div>
   </section>
 
-  {# ---------------- labs #}
   <section class="tab-panel" data-panel="labs">
-    <div class="card card-flush">
-      <div class="card-head"><div><h3 class="card-title">{{ ui.icon("flask") }} Lab &amp; imaging</h3><p class="card-sub">Requests and results with reference-range flags</p></div>
-        {% if current_user.can('lab') %}<a class="btn btn-sm" href="{{ url_for('lab.create', patient=patient.nationalID) }}">{{ ui.icon("plus") }} New request</a>{% endif %}</div>
-      <div class="card-body mt-1">
-        {% if lab_requests %}
-        <div class="table-wrap"><table class="table">
-          <thead><tr><th>#</th><th>Date</th><th>Type</th><th>Result</th><th>Range</th><th>Status</th></tr></thead>
-          <tbody>
-            {% for r in lab_requests %}
-            <tr {% if current_user.can('lab') %}data-href="{{ url_for('lab.detail', request_id=r.id) }}"{% endif %}>
-              <td class="mono">#{{ r.id }}</td><td class="mono">{{ r.date|d }}</td><td>{{ r.type }}</td>
-              <td>{% for res in r.results %}<span class="strong">{{ res.reference_range.type if res.reference_range else 'Result' }}</span> <code>{{ res.value }}</code> {% if res.flag in ['low', 'high'] %}{{ ui.pill(res.flag, res.flag|upper) }}{% endif %}<br>{% else %}<span class="faint">pending</span>{% endfor %}</td>
-              <td class="small dim">{% for res in r.results %}{{ res.reference_range.range_label if res.reference_range else '—' }}<br>{% endfor %}</td>
-              <td>{{ ui.pill(r.status) }}</td></tr>
-            {% endfor %}
-          </tbody>
-        </table></div>
-        {% else %}{{ ui.empty("No lab work", "", "flask") }}{% endif %}
-      </div>
+    <div class="box">
+      {% if lab_requests %}
+      <div class="table-wrap"><table class="table">
+        <thead><tr><th>#</th><th>Date</th><th>Type</th><th>Result</th><th>Reference</th><th>Status</th></tr></thead>
+        <tbody>
+          {% for r in lab_requests %}
+          <tr {% if current_user.can('lab') %}data-href="{{ url_for('lab.detail', request_id=r.id) }}"{% endif %}>
+            <td>{{ r.id }}</td><td class="nowrap">{{ r.date|d }}</td><td>{{ r.type }}</td>
+            <td>{% for res in r.results %}{{ res.reference_range.type if res.reference_range else 'Result' }}: <span class="{{ 'bad-text' if res.flag in ['low', 'high'] }}">{{ res.value }}</span>{% if res.flag in ['low', 'high'] %} ({{ res.flag }}){% endif %}<br>{% else %}<span class="faint">pending</span>{% endfor %}</td>
+            <td class="small muted">{% for res in r.results %}{{ res.reference_range.range_label if res.reference_range else '-' }}<br>{% endfor %}</td>
+            <td>{{ ui.badge(r.status) }}</td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table></div>
+      {% else %}{{ ui.empty("No lab requests.") }}{% endif %}
     </div>
   </section>
 
-  {# ---------------- follow-ups #}
   <section class="tab-panel" data-panel="followups">
-    <div class="grid grid-main">
-      <div class="card">
-        <div class="card-head"><div><h3 class="card-title">{{ ui.icon("heart-pulse") }} Follow-up history</h3><p class="card-sub">Phase 2 §2 — progress over time</p></div></div>
-        <div class="card-body">
-          {% if followups %}
-          <ul class="timeline">
+    <div class="cols-wide">
+      <div class="box">
+        <div class="box-head"><h2>Follow-ups</h2></div>
+        {% if followups %}
+        <div class="table-wrap"><table class="table">
+          <thead><tr><th>Date</th><th>Doctor</th><th>Notes</th><th>Progress</th><th>Next</th></tr></thead>
+          <tbody>
             {% for f in followups %}
-            <li class="tl-item">
-              <span class="tl-icon t-{{ f.progressStatus|tone }}">{{ ui.icon("heart-pulse") }}</span>
-              <div class="tl-body">
-                <div class="tl-title">{{ f.followUpDate|d }} · {{ f.employee.name if f.employee else '—' }}</div>
-                <div class="tl-meta">{{ f.newSymptoms or 'No new symptoms' }}{% if f.diagnosis and f.diagnosis.icd %} · {{ f.diagnosis.icd.name }}{% endif %}</div>
-                {% if f.treatmentChanged %}<div class="tl-meta tone-warn">Plan changed: {{ f.changeDescription }}</div>{% endif %}
-                {% if f.nextFollowUpDate %}<div class="tl-meta">Next: <b>{{ f.nextFollowUpDate|d }}</b></div>{% endif %}
-              </div>
-              {{ ui.pill(f.progressStatus) }}
-            </li>
+            <tr>
+              <td class="nowrap">{{ f.followUpDate|d }}</td><td>{{ f.employee.name if f.employee else '-' }}</td>
+              <td>{{ f.newSymptoms or '-' }}{% if f.treatmentChanged %}<div class="sub">Treatment changed: {{ f.changeDescription }}</div>{% endif %}</td>
+              <td>{{ ui.badge(f.progressStatus) if f.progressStatus else '-' }}</td><td class="nowrap">{{ f.nextFollowUpDate|d if f.nextFollowUpDate else '-' }}</td>
+            </tr>
             {% endfor %}
-          </ul>
-          {% else %}{{ ui.empty("No follow-ups yet", "", "heart-pulse") }}{% endif %}
-        </div>
+          </tbody>
+        </table></div>
+        {% else %}{{ ui.empty("No follow-ups recorded.") }}{% endif %}
       </div>
-      <div class="card">
-        <div class="card-head"><h3 class="card-title">{{ ui.icon("plus") }} Record follow-up</h3></div>
-        <div class="card-body">
+      <div class="box">
+        <div class="box-head"><h2>Add follow-up</h2></div>
+        <div class="box-body">
           <form method="post" action="{{ url_for('patients.add_followup', national_id=patient.nationalID) }}">
             {{ followup_form.hidden_tag() }}
-            <div class="form-grid">{{ ui.field(followup_form.employeeID) }}{{ ui.field(followup_form.followUpDate) }}</div>
+            {{ ui.field(followup_form.employeeID) }}
             {{ ui.field(followup_form.doctordiagnosisID) }}
+            <div class="form-row">{{ ui.field(followup_form.followUpDate) }}{{ ui.field(followup_form.nextFollowUpDate) }}</div>
             {{ ui.field(followup_form.newSymptoms) }}
-            <div class="form-grid">{{ ui.field(followup_form.progressStatus) }}{{ ui.field(followup_form.nextFollowUpDate) }}</div>
+            {{ ui.field(followup_form.progressStatus) }}
             {{ ui.field(followup_form.treatmentChanged) }}
-            {{ ui.field(followup_form.changeDescription, help="Required when the treatment plan changed (sp_AddFollowUp rule).") }}
-            <button class="btn btn-sm" type="submit">{{ ui.icon("check") }} Save follow-up</button>
+            {{ ui.field(followup_form.changeDescription, help="Required if the treatment changed.") }}
+            <button class="btn sm primary" type="submit">Save follow-up</button>
           </form>
         </div>
       </div>
     </div>
   </section>
 
-  {# ---------------- billing #}
   <section class="tab-panel" data-panel="billing">
-    <div class="card card-flush">
-      <div class="card-head"><div><h3 class="card-title">{{ ui.icon("receipt") }} Invoices</h3><p class="card-sub">Insurance share computed from the patient's active plan</p></div>
-        {% if current_user.can('financial') %}<a class="btn btn-sm" href="{{ url_for('financial.create', patient=patient.nationalID) }}">{{ ui.icon("plus") }} New invoice</a>{% endif %}</div>
-      <div class="card-body mt-1">
-        {% if invoices %}
-        <div class="table-wrap"><table class="table">
-          <thead><tr><th>#</th><th>Date</th><th class="text-right">Total</th><th class="text-right">Insurance</th><th class="text-right">Patient share</th><th>Paid</th><th>Status</th></tr></thead>
-          <tbody>
-            {% for inv in invoices %}
-            <tr {% if current_user.can('financial') %}data-href="{{ url_for('financial.detail', invoice_id=inv.id) }}"{% endif %}>
-              <td class="mono">#{{ inv.id }}</td><td class="mono">{{ inv.date|d }}</td>
-              <td class="mono text-right">{{ inv.total_amount|money(2) }}</td><td class="mono text-right">{{ inv.insuranceAmount|money(2) }}</td><td class="mono text-right">{{ inv.patientAmount|money(2) }}</td>
-              <td style="min-width:120px"><div class="progress {{ 'good' if inv.status == 'Paid' else 'warn' }}"><span style="width: {{ inv.paid_percent }}%"></span></div><div class="cell-sub">{{ inv.paidAmount|money(2) }} paid</div></td>
-              <td>{{ ui.pill(inv.status) }}</td></tr>
-            {% endfor %}
-          </tbody>
-        </table></div>
-        {% else %}{{ ui.empty("No invoices", "", "receipt") }}{% endif %}
-      </div>
+    <div class="box">
+      {% if invoices %}
+      <div class="table-wrap"><table class="table">
+        <thead><tr><th>#</th><th>Date</th><th class="num">Total</th><th class="num">Insurance</th><th class="num">Patient</th><th class="num">Paid</th><th>Status</th></tr></thead>
+        <tbody>
+          {% for inv in invoices %}
+          <tr {% if current_user.can('financial') %}data-href="{{ url_for('financial.detail', invoice_id=inv.id) }}"{% endif %}>
+            <td>{{ inv.id }}</td><td class="nowrap">{{ inv.date|d }}</td><td class="num">{{ inv.total_amount|money(2) }}</td><td class="num">{{ inv.insuranceAmount|money(2) }}</td>
+            <td class="num">{{ inv.patientAmount|money(2) }}</td><td class="num">{{ inv.paidAmount|money(2) }}</td><td>{{ ui.badge(inv.status) }}</td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table></div>
+      {% else %}{{ ui.empty("No invoices.") }}{% endif %}
+      {% if current_user.can('financial') %}<div class="box-foot"><a href="{{ url_for('financial.create', patient=patient.nationalID) }}">New invoice</a></div>{% endif %}
     </div>
   </section>
 </div>

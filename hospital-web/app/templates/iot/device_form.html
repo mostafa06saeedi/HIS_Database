@@ -1,17 +1,17 @@
 {% extends "shared/base.html" %}
 {% import "shared/macros.html" as ui %}
-{% block title %}Register device{% endblock %}
+{% block title %}Add device{% endblock %}
 
 {% block content %}
-{{ ui.page_header("Module 9 · IoT", "Register a <span class='grad'>device</span>", "Adds a row to iotdevice. MAC addresses are unique (UQ_iotdevice_macaddress).") }}
+{{ ui.header("Add device") }}
 
-<div class="card form-card reveal">
-  <div class="card-body">
+<div class="box form">
+  <div class="box-body">
     <form method="post" novalidate>
       {{ form.hidden_tag() }}
-      <div class="form-grid">
-        {{ ui.field(form.type, attrs={"placeholder": "e.g. Pulse Oximeter", "list": "device-types"}) }}
-        {{ ui.field(form.macaddress, attrs={"placeholder": "AA:BB:CC:DD:EE:FF"}) }}
+      <div class="form-row">
+        {{ ui.field(form.type, attrs={"list": "device-types"}) }}
+        {{ ui.field(form.macaddress, help="Must be unique.", attrs={"placeholder": "AA:BB:CC:DD:EE:FF"}) }}
         {{ ui.field(form.status) }}
         {{ ui.field(form.installationdate) }}
       </div>
@@ -20,8 +20,8 @@
         <option>IV Infusion Pump</option><option>Smart Bed Sensor</option><option>Temperature Sensor</option><option>Glucose Monitor</option>
       </datalist>
       <div class="form-actions">
-        <a class="btn btn-ghost" href="{{ url_for('iot.devices') }}">Cancel</a>
-        <button class="btn" type="submit">{{ ui.icon("plus") }} Register device</button>
+        <button class="btn primary" type="submit">Add device</button>
+        <a class="btn" href="{{ url_for('iot.devices') }}">Cancel</a>
       </div>
     </form>
   </div>

@@ -1,8 +1,9 @@
-"""Module 2 — Appointments (+ Phase 2 §3 check-in / visit timing)."""
+"""Appointments: booking, rescheduling and the check-in / visit / check-out flow."""
 from datetime import date, datetime, timedelta
 
 from flask import flash, g, redirect, render_template, request, url_for
 from flask_wtf import FlaskForm
+from sqlalchemy.orm import joinedload
 from wtforms import DateField, SelectField
 from wtforms.validators import DataRequired
 
@@ -54,7 +55,11 @@ def index():
     term = request.args.get("q", "").strip()
     today = date.today()
 
-    query = Appointment.query
+    query = Appointment.query.options(
+        joinedload(Appointment.patient),
+        joinedload(Appointment.employee),
+        joinedload(Appointment.department),
+    )
     if scope == "today":
         query = query.filter(Appointment.date == today)
     elif scope == "upcoming":
@@ -107,7 +112,7 @@ def index():
 @bp.route("/new", methods=["GET", "POST"])
 def create():
     form = BookingForm()
-    form.patientID.choices = patient_choices(blank="— select patient —")
+    form.patientID.choices = patient_choices(blank="Select a patient")
     form.departmentID.choices = department_choices()
     form.employeeID.choices = doctor_choices()
     form.time.choices = time_slots()
@@ -171,19 +176,19 @@ def _action(appointment_id, operation, message):
 
 @bp.route("/<int:appointment_id>/check-in", methods=["POST"])
 def check_in(appointment_id):
-    """Phase 2 §3 — sp_CheckInAppointment: starts the wait-time clock."""
+    """Phase 2 §3 - sp_CheckInAppointment: starts the wait-time clock."""
     return _action(appointment_id, ops.check_in, "Appointment #{id} checked in.")
 
 
 @bp.route("/<int:appointment_id>/start-service", methods=["POST"])
 def start_service(appointment_id):
-    """Phase 2 §3 — sp_StartAppointmentService: closes the wait-time clock."""
-    return _action(appointment_id, ops.start_visit, "Appointment #{id} — visit started.")
+    """Phase 2 §3 - sp_StartAppointmentService: closes the wait-time clock."""
+    return _action(appointment_id, ops.start_visit, "Visit started for appointment #{id}.")
 
 
 @bp.route("/<int:appointment_id>/check-out", methods=["POST"])
 def check_out(appointment_id):
-    """Phase 2 §3 — sp_CheckOutAppointment: ends the visit, completes it."""
+    """Phase 2 §3 - sp_CheckOutAppointment: ends the visit, completes it."""
     return _action(appointment_id, ops.complete_visit, "Appointment #{id} completed.")
 
 

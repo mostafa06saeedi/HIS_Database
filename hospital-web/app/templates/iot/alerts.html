@@ -3,67 +3,57 @@
 {% block title %}Vital alerts{% endblock %}
 
 {% block content %}
-{% call ui.page_header("Module 9 · IoT & Smart Alerts", "Vital-sign <span class='grad'>alerts</span>", "Raised automatically when a reading breaches its threshold. Workflow mirrors sp_AcknowledgeAlert / sp_ResolveAlert: Unreviewed → ConfirmedByNurse → Resolved.") %}
-  <a class="btn btn-ghost" href="{{ url_for('iot.thresholds') }}">{{ ui.icon("sliders") }} Thresholds</a>
+{% call ui.header("Vital alerts", counts.get('Unreviewed', 0) ~ " unreviewed, " ~ counts.get('ConfirmedByNurse', 0) ~ " confirmed, " ~ counts.get('Resolved', 0) ~ " resolved") %}
+  <a class="btn" href="{{ url_for('iot.thresholds') }}">Thresholds</a>
 {% endcall %}
 
-<div class="grid grid-3 mb-3">
-  {{ ui.kpi("Unreviewed", counts.get('Unreviewed', 0), "bell", "critical" if counts.get('Unreviewed') else "good", "need a nurse now", count=counts.get('Unreviewed', 0), alarm=counts.get('Unreviewed', 0) > 0) }}
-  {{ ui.kpi("Confirmed", counts.get('ConfirmedByNurse', 0), "user-check", "warn", "acknowledged, being handled", count=counts.get('ConfirmedByNurse', 0)) }}
-  {{ ui.kpi("Resolved", counts.get('Resolved', 0), "check-circle", "good", "closed out", count=counts.get('Resolved', 0)) }}
+<div class="filters">
+  <div class="seg">
+    {{ ui.seg(url_for('iot.alerts', status='open', severity=severity), "Open", status_filter == 'open') }}
+    {{ ui.seg(url_for('iot.alerts', status='all', severity=severity), "All", status_filter == 'all') }}
+  </div>
+  <div class="seg">
+    {{ ui.seg(url_for('iot.alerts', status=status_filter), "Any severity", not severity) }}
+    {% for s in ['Critical', 'Moderate', 'Normal'] %}{{ ui.seg(url_for('iot.alerts', status=status_filter, severity=s), s, severity == s) }}{% endfor %}
+  </div>
+  <span class="spacer"></span>
+  {{ ui.tools("alert-table", "vital-alerts", filter=True) }}
 </div>
 
-<div class="toolbar reveal">
-  <div class="chips">
-    {{ ui.chip(url_for('iot.alerts', status='open', severity=severity), "Open", status_filter == 'open') }}
-    {{ ui.chip(url_for('iot.alerts', status='all', severity=severity), "All", status_filter == 'all') }}
-  </div>
-  <div class="chips">
-    {{ ui.chip(url_for('iot.alerts', status=status_filter), "Any severity", not severity) }}
-    {% for s in ['Critical', 'Moderate', 'Normal'] %}{{ ui.chip(url_for('iot.alerts', status=status_filter, severity=s), s, severity == s) }}{% endfor %}
-  </div>
-  <span class="grow"></span>
-  {{ ui.table_tools("alert-table", "vital-alerts") }}
-</div>
-
-<div class="card card-flush reveal">
-  <div class="card-body">
-    {% if alerts %}
-    <div class="table-wrap">
-      <table class="table" id="alert-table" data-enhance>
-        <thead><tr><th data-sort>#</th><th data-sort>Severity</th><th data-sort>Reading</th><th>Threshold</th><th data-sort>Patient · device</th><th data-sort>Raised</th><th data-sort>Status</th><th class="actions"></th></tr></thead>
-        <tbody>
-          {% for a in alerts %}
-          {% set log = a.log %}
-          {% set assignment = log.device.current_assignment if log and log.device else None %}
-          <tr>
-            <td class="mono">#{{ a.id }}</td>
-            <td>{{ ui.pill(a.severity, cls='pulse' if a.status == 'Unreviewed' and a.severity == 'Critical' else '') }}</td>
-            <td>{% if log %}<span class="strong">{{ ui.vital_label(log.type) }}</span> <code class="tone-critical">{{ log.value|num }} {{ log.unit or '' }}</code>{% else %}—{% endif %}</td>
-            <td class="small dim">{% if a.threshold %}{{ a.threshold.minValue|num }}–{{ a.threshold.maxValue|num }} · {{ 'global' if a.threshold.isGlobal else 'patient-specific' }}{% else %}—{% endif %}</td>
-            <td>{{ assignment.target_label if assignment else '—' }}<div class="cell-sub">{% if log and log.device %}<a href="{{ url_for('iot.device_detail', device_id=log.deviceID) }}">{{ log.device.type }} #{{ log.deviceID }}</a>{% endif %}</div></td>
-            <td class="mono" data-value="{{ a.createdtime }}">{{ a.createdtime|dt('%d %b %H:%M') }}<div class="cell-sub">{{ a.createdtime|ago }}</div></td>
-            <td>{{ ui.pill(a.status) }}{% if a.acknowledged_by %}<div class="cell-sub">{{ a.acknowledged_by.name }}</div>{% endif %}</td>
-            <td class="actions"><div class="btn-row" style="justify-content:flex-end">
-              {% if a.status == 'Unreviewed' %}
-              <form method="post" action="{{ url_for('iot.acknowledge_alert', alert_id=a.id) }}" class="form-inline">
-                {{ ui.csrf() }}
-                {% if not current_user.employee_id %}
-                <select name="employeeID"><option value="">as…</option>{% for e in employees %}<option value="{{ e.id }}">{{ e.name }}</option>{% endfor %}</select>
-                {% endif %}
-                <button class="btn btn-soft warn btn-xs" type="submit">{{ ui.icon("user-check") }}Acknowledge</button>
-              </form>
+<div class="box">
+  {% if alerts %}
+  <div class="table-wrap">
+    <table class="table" id="alert-table" data-sortable>
+      <thead><tr><th data-sort class="num">#</th><th data-sort>Severity</th><th data-sort>Reading</th><th>Allowed range</th><th data-sort>Patient / device</th><th data-sort>Time</th><th data-sort>Status</th><th></th></tr></thead>
+      <tbody>
+        {% for a in alerts %}
+        {% set log = a.log %}
+        {% set assignment = log.device.current_assignment if log and log.device else None %}
+        <tr>
+          <td class="num">{{ a.id }}</td>
+          <td>{{ ui.badge(a.severity) }}</td>
+          <td>{% if log %}{{ ui.vital(log.type) }} <span class="bad-text">{{ log.value|num }} {{ log.unit or '' }}</span>{% else %}-{% endif %}</td>
+          <td class="small muted">{% if a.threshold %}{{ a.threshold.minValue|num }} to {{ a.threshold.maxValue|num }}{{ '' if a.threshold.isGlobal else ' (patient)' }}{% else %}-{% endif %}</td>
+          <td>{{ assignment.target_label if assignment else '-' }}{% if log and log.device %}<div class="sub"><a href="{{ url_for('iot.device_detail', device_id=log.deviceID) }}">{{ log.device.type }} #{{ log.deviceID }}</a></div>{% endif %}</td>
+          <td class="nowrap" data-value="{{ a.createdtime }}">{{ a.createdtime|dt('%d %b %H:%M') }}<div class="sub">{{ a.createdtime|ago }}</div></td>
+          <td>{{ ui.badge(a.status) }}{% if a.acknowledged_by %}<div class="sub">{{ a.acknowledged_by.name }}</div>{% endif %}</td>
+          <td class="actions">
+            {% if a.status == 'Unreviewed' %}
+            <form method="post" action="{{ url_for('iot.acknowledge_alert', alert_id=a.id) }}" class="inline">
+              {{ ui.csrf() }}
+              {% if not current_user.employee_id %}
+              <select name="employeeID" aria-label="Acknowledged by"><option value="">Who?</option>{% for e in employees %}<option value="{{ e.id }}">{{ e.name }}</option>{% endfor %}</select>
               {% endif %}
-              {% if a.status != 'Resolved' %}{{ ui.action(url_for('iot.resolve_alert', alert_id=a.id), "Resolve", "check", "btn btn-xs") }}{% else %}<span class="small faint">{{ a.resolvedtime|ago }}</span>{% endif %}
-            </div></td>
-          </tr>
-          {% endfor %}
-        </tbody>
-      </table>
-    </div>
-    {% else %}
-      {{ ui.empty("No alerts", "Every monitored reading is within its threshold.", "check-circle") }}
-    {% endif %}
+              <button class="btn sm" type="submit">Acknowledge</button>
+            </form>
+            {% endif %}
+            {% if a.status != 'Resolved' %}{{ ui.action(url_for('iot.resolve_alert', alert_id=a.id), "Resolve") }}{% else %}<span class="small faint">{{ a.resolvedtime|ago }}</span>{% endif %}
+          </td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
   </div>
+  {% else %}{{ ui.empty("No alerts. All readings are within range.") }}{% endif %}
 </div>
 {% endblock %}

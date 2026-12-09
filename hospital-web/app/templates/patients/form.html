@@ -3,29 +3,24 @@
 {% block title %}{{ 'Edit patient' if patient else 'Register patient' }}{% endblock %}
 
 {% block content %}
-{% set page_title %}{% if patient %}Edit <span class="grad">{{ patient.name }}</span>{% else %}Register <span class="grad">new patient</span>{% endif %}{% endset %}
-{{ ui.page_header("Module 1 · Patient Management", page_title, "National ID is the primary key and can't be changed later. Gender follows CK_patient_gender (Male / Female).") }}
+{{ ui.header("Edit " ~ patient.name if patient else "Register patient") }}
 
-<div class="card form-card reveal">
-  <div class="card-body">
+<div class="box form">
+  <div class="box-body">
     <form method="post" novalidate>
       {{ form.hidden_tag() }}
-      <p class="section-title">Identity</p>
-      <div class="form-grid">
-        {{ ui.field(form.nationalID, attrs={"readonly": patient is not none, "placeholder": "e.g. 242-23-9935", "autofocus": patient is none}) }}
-        {{ ui.field(form.name, attrs={"placeholder": "Full name"}) }}
+      <div class="form-row">
+        {{ ui.field(form.nationalID, help="Can't be changed later." if not patient else None, attrs={"readonly": patient is not none}) }}
+        {{ ui.field(form.name) }}
         {{ ui.field(form.datebirth) }}
         {{ ui.field(form.gender) }}
-      </div>
-      <p class="section-title mt-1">Contact &amp; coverage</p>
-      <div class="form-grid">
-        {{ ui.field(form.phone, attrs={"placeholder": "555-000-0000"}) }}
+        {{ ui.field(form.phone) }}
         {{ ui.field(form.insuranceID) }}
-        {{ ui.field(form.address, "full", attrs={"placeholder": "Street, city"}) }}
       </div>
+      {{ ui.field(form.address) }}
       <div class="form-actions">
-        <a class="btn btn-ghost" href="{{ url_for('patients.detail', national_id=patient.nationalID) if patient else url_for('patients.index') }}">Cancel</a>
-        <button class="btn" type="submit">{{ ui.icon("check") }} {{ 'Save changes' if patient else 'Register patient' }}</button>
+        <button class="btn primary" type="submit">{{ 'Save' if patient else 'Register' }}</button>
+        <a class="btn" href="{{ url_for('patients.detail', national_id=patient.nationalID) if patient else url_for('patients.index') }}">Cancel</a>
       </div>
     </form>
   </div>

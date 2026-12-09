@@ -3,104 +3,104 @@
 {% block title %}Admission #{{ admission.id }}{% endblock %}
 
 {% block content %}
-{% call ui.page_header("Admission #" ~ admission.id, (admission.patient.name|e) if admission.patient else "Unknown patient", ("In bed " ~ admission.bedID ~ " · day " ~ admission.length_of_stay_days) if admission.is_active else ("Discharged " ~ (admission.exitdate|d) ~ " after " ~ admission.length_of_stay_days ~ " day(s)")) %}
-  {% if admission.patient %}<a class="btn btn-ghost" href="{{ url_for('patients.detail', national_id=admission.patientID) }}">{{ ui.icon("user") }} Patient record</a>{% endif %}
-  {% if admission.is_active and current_user.can('surgery') %}<a class="btn btn-ghost" href="{{ url_for('surgery.schedule', patient=admission.patientID, admission=admission.id) }}">{{ ui.icon("scalpel") }} Schedule surgery</a>{% endif %}
-  {% if admission.is_active %}{{ ui.pill('Occupied', 'Active stay', cls='pulse') }}{% else %}{{ ui.pill('Completed', 'Discharged') }}{% endif %}
+{% set bed = admission.bed %}
+{% call ui.header(admission.patient.name if admission.patient else "Admission #" ~ admission.id, "Admission #" ~ admission.id ~ (", in hospital since " ~ (admission.entrydate|d) if admission.is_active else ", discharged " ~ (admission.exitdate|d))) %}
+  {% if admission.patient %}<a class="btn" href="{{ url_for('patients.detail', national_id=admission.patientID) }}">Patient record</a>{% endif %}
+  {% if admission.is_active and current_user.can('surgery') %}<a class="btn" href="{{ url_for('surgery.schedule', patient=admission.patientID, admission=admission.id) }}">Schedule surgery</a>{% endif %}
 {% endcall %}
 
-<div class="grid grid-4 mb-3">
-  {{ ui.kpi("Length of stay", admission.length_of_stay_days, "clock", "violet", "fn_CalculateLengthOfStay", suffix=" days") }}
-  {{ ui.kpi("Bed", "#" ~ (admission.bedID or '—'), "bed", "critical" if admission.is_active else "muted", (admission.bed.department.name if admission.bed and admission.bed.department else '') ~ " · room " ~ (admission.bed.room if admission.bed else '—')) }}
-  {{ ui.kpi("Transfers", transfers|length, "swap", "cyan", "bed moves during this stay") }}
-  {{ ui.kpi("30-day readmission", "Yes" if admission.is_readmission_30day else "No", "refresh", "warn" if admission.is_readmission_30day else "good", "fn_IsReadmission30Day") }}
-</div>
-
-<div class="grid grid-main">
-  <div class="stack">
-    <div class="card card-pad reveal">
-      <div class="kv-grid">
-        <div><div class="kv-label">Patient</div><div class="kv-value">{{ admission.patient.name if admission.patient else '—' }}</div></div>
-        <div><div class="kv-label">National ID</div><div class="kv-value mono">{{ admission.patientID }}</div></div>
-        <div><div class="kv-label">Physician</div><div class="kv-value">{{ admission.employee.name if admission.employee else '—' }}</div></div>
-        <div><div class="kv-label">Entry</div><div class="kv-value mono">{{ admission.entrydate|d }}</div></div>
-        <div><div class="kv-label">Exit</div><div class="kv-value mono">{{ admission.exitdate|d if admission.exitdate else '—' }}</div></div>
-        <div><div class="kv-label">Reason</div><div class="kv-value">{{ admission.reason or '—' }}</div></div>
+<div class="cols-wide">
+  <div>
+    <div class="box">
+      <div class="box-body">
+        <dl class="details">
+          <div><dt>National ID</dt><dd class="mono">{{ admission.patientID }}</dd></div>
+          <div><dt>Doctor</dt><dd>{{ admission.employee.name if admission.employee else '-' }}</dd></div>
+          <div><dt>Department</dt><dd>{{ bed.department.name if bed and bed.department else '-' }}</dd></div>
+          <div><dt>Bed</dt><dd>{{ admission.bedID or '-' }}{% if bed and bed.room %} (room {{ bed.room }}){% endif %}</dd></div>
+          <div><dt>Admitted</dt><dd>{{ admission.entrydate|d }}</dd></div>
+          <div><dt>Discharged</dt><dd>{{ admission.exitdate|d if admission.exitdate else '-' }}</dd></div>
+          <div><dt>Length of stay</dt><dd>{{ admission.length_of_stay_days }} days</dd></div>
+          <div><dt>Readmitted within 30 days</dt><dd class="{{ 'warn-text' if admission.is_readmission_30day }}">{{ 'Yes' if admission.is_readmission_30day else 'No' }}</dd></div>
+          <div><dt>Reason</dt><dd>{{ admission.reason or '-' }}</dd></div>
+        </dl>
       </div>
     </div>
 
-    <div class="card card-flush reveal">
-      <div class="card-head"><div><h3 class="card-title">{{ ui.icon("swap") }} Transfer history</h3><p class="card-sub">patienttransfer rows for this stay</p></div></div>
-      <div class="card-body mt-1">
-        {% if transfers %}
-        <div class="table-wrap"><table class="table table-compact">
-          <thead><tr><th>When</th><th>From</th><th>To</th><th>Reason</th></tr></thead>
-          <tbody>
-            {% for t in transfers %}
-            <tr><td class="mono">{{ t.date|d }} {{ t.time|hm }}</td><td class="mono">bed {{ t.fromBedID or '—' }}<div class="cell-sub">{{ t.from_bed.department.name if t.from_bed and t.from_bed.department else '' }}</div></td>
-              <td class="mono">bed {{ t.toBedID or '—' }}<div class="cell-sub">{{ t.to_bed.department.name if t.to_bed and t.to_bed.department else '' }}</div></td><td>{{ t.reason or '—' }}</td></tr>
-            {% endfor %}
-          </tbody>
-        </table></div>
-        {% else %}{{ ui.empty("No transfers", "The patient has stayed in the same bed.", "swap") }}{% endif %}
-      </div>
+    <div class="box">
+      <div class="box-head"><h2>Transfer history</h2></div>
+      {% if transfers %}
+      <div class="table-wrap"><table class="table">
+        <thead><tr><th>Date</th><th>From</th><th>To</th><th>Reason</th></tr></thead>
+        <tbody>
+          {% for t in transfers %}
+          <tr>
+            <td class="nowrap">{{ t.date|d }} {{ t.time|hm }}</td>
+            <td>Bed {{ t.fromBedID or '-' }}<div class="sub">{{ t.from_bed.department.name if t.from_bed and t.from_bed.department else '' }}</div></td>
+            <td>Bed {{ t.toBedID or '-' }}<div class="sub">{{ t.to_bed.department.name if t.to_bed and t.to_bed.department else '' }}</div></td>
+            <td>{{ t.reason or '-' }}</td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table></div>
+      {% else %}{{ ui.empty("No transfers during this stay.") }}{% endif %}
     </div>
 
     {% if admission.surgeries %}
-    <div class="card reveal">
-      <div class="card-head"><h3 class="card-title">{{ ui.icon("scalpel") }} Surgeries linked to this stay</h3></div>
-      <div class="card-body">
-        <ul class="list">
-          {% for s in admission.surgeries %}
-          <li class="list-item"><span class="feed-icon t-{{ s.status|tone }}">{{ ui.icon("scalpel") }}</span>
-            <div class="grow"><div class="t">{{ s.procedureName or 'Procedure' }}</div><div class="m">{{ s.scheduledStart|dt }} · {{ s.operating_room.roomNumber if s.operating_room else '' }}{% if s.duration_minutes %} · {{ s.duration_minutes }} min{% endif %}</div></div>
-            {{ ui.pill(s.status) }}</li>
-          {% endfor %}
-        </ul>
-      </div>
+    <div class="box">
+      <div class="box-head"><h2>Surgeries</h2></div>
+      <ul class="list box-body">
+        {% for s in admission.surgeries %}
+        <li>
+          <span class="when">{{ s.scheduledStart|dt('%d %b %H:%M') }}</span>
+          <div class="grow">{{ s.procedureName or 'Procedure' }}<div class="small faint">{{ s.operating_room.roomNumber if s.operating_room else '' }}{% if s.duration_minutes %}, {{ s.duration_minutes }} min{% endif %}</div></div>
+          {{ ui.badge(s.status) }}
+        </li>
+        {% endfor %}
+      </ul>
     </div>
     {% endif %}
 
     {% if admission.diagnoses %}
-    <div class="card reveal">
-      <div class="card-head"><h3 class="card-title">{{ ui.icon("stethoscope") }} Diagnoses during the stay</h3></div>
-      <div class="card-body">
-        <ul class="list">{% for d in admission.diagnoses %}<li class="list-item"><code>{{ d.icd.code if d.icd else '—' }}</code><div class="grow"><div class="t">{{ d.icd.name if d.icd else '' }}</div><div class="m">{{ d.description or '' }}</div></div></li>{% endfor %}</ul>
-      </div>
+    <div class="box">
+      <div class="box-head"><h2>Diagnoses</h2></div>
+      <ul class="list box-body">
+        {% for d in admission.diagnoses %}
+        <li><div class="grow"><b class="mono">{{ d.icd.code if d.icd else '-' }}</b> {{ d.icd.name if d.icd else '' }}{% if d.description %}<div class="small muted">{{ d.description }}</div>{% endif %}</div></li>
+        {% endfor %}
+      </ul>
     </div>
     {% endif %}
   </div>
 
-  <div class="stack">
+  <div>
     {% if admission.is_active %}
-    <div class="card reveal">
-      <div class="card-head"><div><h3 class="card-title">{{ ui.icon("swap") }} Transfer to another bed</h3><p class="card-sub">sp_TransferPatient</p></div></div>
-      <div class="card-body">
+    <div class="box">
+      <div class="box-head"><h2>Transfer to another bed</h2></div>
+      <div class="box-body">
         {% if transfer_form.toBedID.choices %}
-        <form method="post" action="{{ url_for('admissions.transfer', admission_id=admission.id) }}" data-confirm="Move {{ admission.patient.name if admission.patient else 'the patient' }} to the selected bed?" data-confirm-label="Transfer">
+        <form method="post" action="{{ url_for('admissions.transfer', admission_id=admission.id) }}">
           {{ transfer_form.hidden_tag() }}
           {{ ui.field(transfer_form.toBedID) }}
-          {{ ui.field(transfer_form.reason, attrs={"placeholder": "e.g. step-down from ICU"}) }}
-          <button class="btn btn-sm btn-block" type="submit">{{ ui.icon("swap") }} Transfer patient</button>
+          {{ ui.field(transfer_form.reason) }}
+          <button class="btn" type="submit">Transfer</button>
         </form>
-        {% else %}<p class="dim small mb-0">No free beds to transfer into.</p>{% endif %}
+        {% else %}<p class="note">No free beds to move to.</p>{% endif %}
       </div>
     </div>
 
-    <div class="card reveal">
-      <div class="card-head"><div><h3 class="card-title">{{ ui.icon("door") }} Discharge</h3><p class="card-sub">sp_DischargePatient — bed is released automatically</p></div></div>
-      <div class="card-body">
-        <form method="post" action="{{ url_for('admissions.discharge', admission_id=admission.id) }}" data-confirm="Discharge {{ admission.patient.name if admission.patient else 'this patient' }}? The bed will be released." data-confirm-label="Discharge" data-confirm-tone="danger">
+    <div class="box">
+      <div class="box-head"><h2>Discharge</h2></div>
+      <div class="box-body">
+        <form method="post" action="{{ url_for('admissions.discharge', admission_id=admission.id) }}" data-confirm="Discharge {{ admission.patient.name if admission.patient else 'this patient' }}? The bed will be freed.">
           {{ discharge_form.hidden_tag() }}
           {{ ui.field(discharge_form.exitdate) }}
-          <button class="btn btn-danger btn-sm btn-block" type="submit">{{ ui.icon("door") }} Discharge patient</button>
+          <button class="btn danger" type="submit">Discharge patient</button>
         </form>
       </div>
     </div>
     {% else %}
-    <div class="card card-pad reveal">
-      <div class="banner t-good">{{ ui.icon("check-circle") }}<div><b>Stay closed.</b> Discharged on {{ admission.exitdate|d }}; bed {{ admission.bedID }} was released.</div></div>
-    </div>
+    <div class="callout ok">Discharged on {{ admission.exitdate|d }}. Bed {{ admission.bedID }} was released.</div>
     {% endif %}
   </div>
 </div>

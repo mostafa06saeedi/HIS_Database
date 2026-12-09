@@ -3,80 +3,89 @@
 {% block title %}Inventory{% endblock %}
 
 {% block content %}
-{{ ui.page_header("Module 7 · Inventory", "Inventory &amp; <span class='grad'>stock</span>", "storage.inventory is a running total kept by trg_storagetransaction_update_inventory — every IN/OUT is a storage_transaction, and the database refuses to go below zero.") }}
+{{ ui.header("Inventory", (totals.get('IN') or 0)|num ~ " units received and " ~ (totals.get('OUT') or 0)|num ~ " issued in total") }}
 
-<div class="grid grid-4 mb-3">
-  {% for s in locations %}
-  {% set tone = {"empty": "critical", "low": "warn"}.get(s.level, "good") %}
-  <div class="kpi reveal tone-var-{{ tone }}">
-    <div class="kpi-top"><span class="kpi-label">{{ s.name }}</span><span class="kpi-icon">{{ ui.icon("box") }}</span></div>
-    <div class="kpi-value"><span data-count="{{ s.inventory or 0 }}">{{ (s.inventory or 0)|num }}</span><small>units</small></div>
-    <div class="kpi-sub">{{ s.type or 'Storage' }} · {{ ui.pill(s.level, {"ok": "In stock", "low": "Low stock", "empty": "Empty"}.get(s.level, s.level)) }}</div>
-    <div class="progress {{ tone }} mt-2"><span style="width: {{ (100 * (s.inventory or 0) / peak)|round(1) }}%"></span></div>
-  </div>
-  {% else %}
-  <div class="card span-all">{{ ui.empty("No storage locations", "Add one on the right.", "box") }}</div>
-  {% endfor %}
+<div class="box">
+  <div class="box-head"><h2>Storage</h2><span class="small muted">Low stock means fewer than {{ low_threshold }} units</span></div>
+  {% if locations %}
+  <div class="table-wrap"><table class="table">
+    <thead><tr><th>Location</th><th>Type</th><th class="num">Units</th><th style="width:30%"></th><th>Level</th></tr></thead>
+    <tbody>
+      {% for s in locations %}
+      {% set level_tone = {"empty": "critical", "low": "warn"}.get(s.level, "good") %}
+      <tr>
+        <td><a href="{{ url_for('inventory.index', storage=s.id) }}">{{ s.name }}</a></td>
+        <td>{{ s.type or '-' }}</td>
+        <td class="num">{{ (s.inventory or 0)|num }}</td>
+        <td><div class="bar {{ level_tone }}"><span style="width: {{ (100 * (s.inventory or 0) / peak)|round(1) }}%"></span></div></td>
+        <td><span class="badge badge-{{ level_tone }}">{{ {"ok": "OK", "low": "Low", "empty": "Empty"}.get(s.level, s.level) }}</span></td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table></div>
+  {% else %}{{ ui.empty("No storage locations yet.") }}{% endif %}
 </div>
 
-<div class="grid grid-main">
-  <div class="card card-flush reveal">
-    <div class="card-head">
-      <div><h3 class="card-title">{{ ui.icon("list") }} Stock movements</h3><p class="card-sub">{{ (totals.get('IN') or 0)|num }} units received · {{ (totals.get('OUT') or 0)|num }} issued</p></div>
-      <form method="get" class="row">
-        <select name="storage" class="input select-inline" onchange="this.form.submit()">
+<div class="cols-wide">
+  <div class="box">
+    <div class="box-head">
+      <h2>Stock movements</h2>
+      <form method="get" class="btn-row">
+        <select name="storage" onchange="this.form.submit()">
           <option value="">All locations</option>
           {% for s in locations %}<option value="{{ s.id }}" {{ 'selected' if storage_id == s.id }}>{{ s.name }}</option>{% endfor %}
         </select>
-        <select name="type" class="input select-inline" style="min-width:110px" onchange="this.form.submit()">
-          <option value="">IN + OUT</option><option {{ 'selected' if kind == 'IN' }}>IN</option><option {{ 'selected' if kind == 'OUT' }}>OUT</option>
+        <select name="type" onchange="this.form.submit()">
+          <option value="">In and out</option>
+          <option value="IN" {{ 'selected' if kind == 'IN' }}>In</option>
+          <option value="OUT" {{ 'selected' if kind == 'OUT' }}>Out</option>
         </select>
       </form>
     </div>
-    <div class="card-body mt-1">
-      {% if transactions %}
-      <div class="table-wrap"><table class="table" id="stock-table" data-enhance>
-        <thead><tr><th data-sort>#</th><th data-sort>Date</th><th data-sort>Location</th><th data-sort>Drug</th><th data-sort>Movement</th><th data-sort class="text-right">Qty</th><th>Reason</th></tr></thead>
-        <tbody>
-          {% for t in transactions %}
-          <tr>
-            <td class="mono">#{{ t.id }}</td><td class="mono" data-value="{{ t.date }}">{{ t.date|d }}</td>
-            <td>{{ t.storage.name if t.storage else '—' }}</td><td class="cell-main">{{ t.drug.name if t.drug else '—' }}</td>
-            <td>{% if t.type == 'IN' %}<span class="pill pill-good no-dot">{{ ui.icon("arrow-in", "i-sm") }} IN</span>{% else %}<span class="pill pill-warn no-dot">{{ ui.icon("arrow-out", "i-sm") }} OUT</span>{% endif %}</td>
-            <td class="mono text-right">{{ t.quantity|num }}</td><td class="dim">{{ t.reason or '—' }}</td>
-          </tr>
-          {% endfor %}
-        </tbody>
-      </table></div>
-      {{ ui.pager(pagination, 'inventory.index') }}
-      {% else %}{{ ui.empty("No movements", "Receive stock to get started.", "box") }}{% endif %}
-    </div>
+    {% if transactions %}
+    <div class="table-wrap"><table class="table" data-sortable>
+      <thead><tr><th data-sort class="num">#</th><th data-sort>Date</th><th data-sort>Location</th><th data-sort>Drug</th><th data-sort>In/out</th><th data-sort class="num">Qty</th><th>Reason</th></tr></thead>
+      <tbody>
+        {% for t in transactions %}
+        <tr>
+          <td class="num">{{ t.id }}</td>
+          <td class="nowrap" data-value="{{ t.date }}">{{ t.date|d }}</td>
+          <td>{{ t.storage.name if t.storage else '-' }}</td>
+          <td>{{ t.drug.name if t.drug else '-' }}</td>
+          <td class="{{ 'ok-text' if t.type == 'IN' else 'warn-text' }}">{{ 'In' if t.type == 'IN' else 'Out' }}</td>
+          <td class="num">{{ t.quantity|num }}</td>
+          <td class="muted">{{ t.reason or '-' }}</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table></div>
+    {{ ui.pager(pagination, 'inventory.index') }}
+    {% else %}{{ ui.empty("No stock movements.") }}{% endif %}
   </div>
 
-  <div class="stack">
-    <div class="card glow reveal">
-      <div class="card-head"><div><h3 class="card-title">{{ ui.icon("swap") }} Record movement</h3><p class="card-sub">sp_ReceiveStock (IN) · manual issue (OUT)</p></div></div>
-      <div class="card-body">
+  <div>
+    <div class="box">
+      <div class="box-head"><h2>Receive or issue stock</h2></div>
+      <div class="box-body">
         <form method="post" action="{{ url_for('inventory.movement') }}" novalidate>
           {{ movement_form.hidden_tag() }}
           {{ ui.field(movement_form.storageID) }}
           {{ ui.field(movement_form.drugID) }}
-          <div class="form-grid">{{ ui.field(movement_form.type) }}{{ ui.field(movement_form.quantity, attrs={"min": 1, "placeholder": "100"}) }}</div>
-          {{ ui.field(movement_form.reason, attrs={"placeholder": "Restock / ward request…"}) }}
-          <button class="btn btn-block" type="submit">{{ ui.icon("check") }} Save movement</button>
+          <div class="form-row">{{ ui.field(movement_form.type) }}{{ ui.field(movement_form.quantity, attrs={"min": 1}) }}</div>
+          {{ ui.field(movement_form.reason) }}
+          <button class="btn primary" type="submit">Save</button>
         </form>
       </div>
     </div>
-    <div class="card reveal">
-      <div class="card-head"><div><h3 class="card-title">{{ ui.icon("plus") }} Add storage location</h3><p class="card-sub">sp_AddInventoryItem</p></div></div>
-      <div class="card-body">
+    <div class="box">
+      <div class="box-head"><h2>New storage location</h2></div>
+      <div class="box-body">
         <form method="post" action="{{ url_for('inventory.add_storage') }}" novalidate>
           {{ storage_form.hidden_tag() }}
-          {{ ui.field(storage_form.name, attrs={"placeholder": "e.g. Pediatric Ward Store"}) }}
-          <div class="form-grid">{{ ui.field(storage_form.type) }}{{ ui.field(storage_form.inventory) }}</div>
-          <button class="btn btn-sm btn-ghost btn-block" type="submit">{{ ui.icon("plus") }} Add location</button>
+          {{ ui.field(storage_form.name) }}
+          <div class="form-row">{{ ui.field(storage_form.type) }}{{ ui.field(storage_form.inventory) }}</div>
+          <button class="btn" type="submit">Add location</button>
         </form>
-        <p class="xs faint mt-2 mb-0">Low-stock threshold: {{ low_threshold }} units. Equipment rows can't have transactions yet because storage_transaction.drugID is required by the schema.</p>
       </div>
     </div>
   </div>

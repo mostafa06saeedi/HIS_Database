@@ -1,6 +1,7 @@
-"""Module 6 — Pharmacy & electronic prescriptions (+ Phase 2 §5 safety checks)."""
+"""Pharmacy: prescriptions, dispensing, the drug list and interaction checks."""
 from flask import flash, g, redirect, render_template, request, url_for
 from flask_wtf import FlaskForm
+from sqlalchemy.orm import joinedload, selectinload
 from wtforms import IntegerField, SelectField, StringField
 from wtforms.validators import DataRequired, Length, NumberRange, Optional
 
@@ -64,7 +65,14 @@ class InteractionForm(FlaskForm):
 @bp.route("/")
 def index():
     status = request.args.get("status", "Pending")
-    query = Prescription.query
+    query = Prescription.query.options(
+        joinedload(Prescription.patient),
+        joinedload(Prescription.employee),
+        selectinload(Prescription.items).options(
+            joinedload(PrescriptionItem.drug),
+            selectinload(PrescriptionItem.safety_alerts),
+        ),
+    )
     if status != "all":
         query = query.filter(Prescription.status == status)
     pagination = query.order_by(Prescription.date.desc(), Prescription.id.desc()).paginate(
@@ -90,10 +98,10 @@ def index():
 @bp.route("/new", methods=["GET", "POST"])
 def create():
     form = PrescriptionForm()
-    form.patientID.choices = patient_choices(blank="— select patient —")
+    form.patientID.choices = patient_choices(blank="Select a patient")
     form.employeeID.choices = doctor_choices()
     patient_id = request.values.get("patientID") or request.args.get("patient")
-    form.encounter.choices = encounter_choices(patient_id) if patient_id else [("", "— pick a patient first —")]
+    form.encounter.choices = encounter_choices(patient_id) if patient_id else [("", "Select a patient first")]
     if request.method == "GET":
         if patient_id:
             form.patientID.data = patient_id
@@ -112,7 +120,7 @@ def create():
         except ops.OperationError as exc:
             flash(str(exc), "error")
         else:
-            flash(f"Prescription #{prescription.id} created — now add drugs.", "success")
+            flash(f"Prescription #{prescription.id} created. Add the drugs below.", "success")
             return redirect(url_for("pharmacy.detail", prescription_id=prescription.id))
     return render_template("pharmacy/form.html", form=form)
 
@@ -143,7 +151,7 @@ def detail(prescription_id):
 
 @bp.route("/<int:prescription_id>/items", methods=["POST"])
 def add_item(prescription_id):
-    """sp_AddPrescriptionItem — severe interactions are rejected outright."""
+    """sp_AddPrescriptionItem - severe interactions are rejected outright."""
     prescription = db.get_or_404(Prescription, prescription_id)
     form = ItemForm()
     form.drugID.choices = drug_choices()
@@ -158,7 +166,7 @@ def add_item(prescription_id):
             for warning in warnings:
                 flash(f"Warning: {warning}", "warning")
             for alert in alerts:
-                flash(f"Safety alert logged — {alert.alertType} ({alert.severity}): {alert.message}", "warning")
+                flash(f"Safety alert ({alert.alertType}, {alert.severity}): {alert.message}", "warning")
             flash(f"{item.drug.name if item.drug else 'Drug'} added.", "success")
     else:
         flash_form_errors(form)
@@ -180,7 +188,7 @@ def remove_item(item_id):
 
 @bp.route("/<int:prescription_id>/dispense", methods=["POST"])
 def dispense(prescription_id):
-    """sp_DispenseMedication — writes OUT transactions; inventory drops via trigger."""
+    """sp_DispenseMedication - writes OUT transactions; inventory drops via trigger."""
     prescription = db.get_or_404(Prescription, prescription_id)
     form = DispenseForm()
     form.storageID.choices = storage_choices()
@@ -221,7 +229,7 @@ def drugs():
             db.session.add(Drug(name=drug_form.name.data, type=drug_form.type.data or None,
                                 description=drug_form.description.data or None))
             db.session.commit()
-            flash(f"{drug_form.name.data} added to the catalogue.", "success")
+            flash(f"{drug_form.name.data} added.", "success")
             return redirect(url_for("pharmacy.drugs"))
         if "ix-drugID1" in request.form and interaction_form.validate_on_submit():
             a, b = interaction_form.drugID1.data, interaction_form.drugID2.data
@@ -233,7 +241,7 @@ def drugs():
                 db.session.add(DrugInteraction(drugID1=a, drugID2=b, severity=interaction_form.severity.data,
                                                description=interaction_form.description.data or None))
                 db.session.commit()
-                flash("Interaction recorded — it will be checked on every new prescription item.", "success")
+                flash("Interaction saved.", "success")
                 return redirect(url_for("pharmacy.drugs"))
 
     query = Drug.query
@@ -242,7 +250,9 @@ def drugs():
     return render_template(
         "pharmacy/drugs.html",
         drugs=query.order_by(Drug.name).all(),
-        interactions=DrugInteraction.query.all(),
+        interactions=DrugInteraction.query.options(
+            joinedload(DrugInteraction.drug_a), joinedload(DrugInteraction.drug_b)
+        ).all(),
         drug_form=drug_form,
         interaction_form=interaction_form,
         term=term,

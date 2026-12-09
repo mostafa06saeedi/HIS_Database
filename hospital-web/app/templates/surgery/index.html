@@ -1,93 +1,80 @@
 {% extends "shared/base.html" %}
 {% import "shared/macros.html" as ui %}
-{% block title %}Surgery & OR{% endblock %}
+{% block title %}Surgery{% endblock %}
 
 {% block content %}
-{% call ui.page_header("Phase 2 · §4 Resource Optimization", "Operating room <span class='grad'>board</span>", "vw_OperatingRoomStatus — an OR flips Free ↔ Occupied automatically as surgeries start and end (trg_surgeryrecord_or_status).") %}
-  <a class="btn" href="{{ url_for('surgery.schedule') }}">{{ ui.icon("plus") }} Schedule surgery</a>
+{% call ui.header("Surgery", stats.live ~ " in progress, " ~ stats.scheduled ~ " scheduled" ~ (", average " ~ stats.avg_duration ~ " min per operation" if stats.avg_duration is not none else "")) %}
+  <a class="btn primary" href="{{ url_for('surgery.schedule') }}">Schedule surgery</a>
 {% endcall %}
 
-<div class="grid grid-4 mb-3">
-  {{ ui.kpi("In theatre now", stats.live, "scalpel", "critical" if stats.live else "good", "surgeries in progress", count=stats.live, alarm=stats.live > 0) }}
-  {{ ui.kpi("Scheduled", stats.scheduled, "calendar", "cyan", "waiting for an OR", count=stats.scheduled) }}
-  {{ ui.kpi("Completed", stats.completed, "check-circle", "good", "all time", count=stats.completed) }}
-  {{ ui.kpi("Avg duration", stats.avg_duration if stats.avg_duration is not none else '—', "clock", "violet", "completed procedures", suffix=" min" if stats.avg_duration is not none else "") }}
-</div>
-
-<div class="card mb-3 reveal">
-  <div class="card-head">
-    <div><h3 class="card-title">{{ ui.icon("door") }} Theatres</h3><p class="card-sub">Live status · utilisation over the last 30 days (fn_GetORUtilizationPercent)</p></div>
-    <div class="legend"><span><i class="dot dot-good"></i>Free</span><span><i class="dot dot-critical"></i>Occupied</span><span><i class="dot dot-warn"></i>Maintenance</span></div>
-  </div>
-  <div class="card-body">
-    {% if board %}
-    <div class="or-grid">
+<div class="box">
+  <div class="box-head"><h2>Operating rooms</h2><span class="small muted">Use = share of the last 30 days the room was in use</span></div>
+  {% if board %}
+  <div class="table-wrap"><table class="table">
+    <thead><tr><th>Room</th><th>Status</th><th>Now / next</th><th class="num">Use</th><th></th></tr></thead>
+    <tbody>
       {% for cell in board %}
-      {% set util = (utilization|selectattr('room.id', 'equalto', cell.room.id)|list)[0].percent if utilization else 0 %}
-      <div class="or-room {{ (cell.room.status or 'Free')|lower }}">
-        <div class="row-between"><h4>{{ cell.room.roomNumber or ('OR ' ~ cell.room.id) }}</h4>{{ ui.pill(cell.room.status, cls='pulse' if cell.room.status == 'Occupied' else '') }}</div>
-        <div class="sub">{{ cell.room.department.name if cell.room.department else '—' }}</div>
-        {% if cell.surgery %}
-          <div class="proc">{{ cell.surgery.procedureName or 'Procedure in progress' }}</div>
-          <div class="sub">{{ cell.surgery.patient.name if cell.surgery.patient else '' }} · {{ cell.surgery.surgeon.employee.name if cell.surgery.surgeon and cell.surgery.surgeon.employee else 'no surgeon' }}</div>
-          <div class="elapsed" data-since="{{ cell.surgery.actualStart.isoformat() if cell.surgery.actualStart }}">00:00</div>
-          <div class="btn-row mt-1">{{ ui.action(url_for('surgery.complete', surgery_id=cell.surgery.id), "Complete", "check", "btn btn-sm", confirm="Mark this surgery complete and free the room?", confirm_label="Complete") }}</div>
-        {% elif cell.next %}
-          <div class="proc">Next: {{ cell.next.procedureName or 'Procedure' }}</div>
-          <div class="sub">{{ cell.next.scheduledStart|dt('%a %d %b · %H:%M') }} · {{ cell.next.patient.name if cell.next.patient else '' }}</div>
-          {% if cell.room.status == 'Free' %}<div class="btn-row mt-2">{{ ui.action(url_for('surgery.start', surgery_id=cell.next.id), "Start now", "play", "btn btn-soft good btn-sm") }}</div>{% endif %}
-        {% else %}
-          <div class="proc faint">Nothing scheduled</div>
-        {% endif %}
-        <div class="mt-2"><div class="row-between xs faint"><span>30-day utilisation</span><span class="mono">{{ util }}%</span></div><div class="progress mt-1" style="height:5px"><span style="width: {{ [util * 5, 100]|min }}%"></span></div></div>
-      </div>
+      <tr>
+        <td><b>{{ cell.room.roomNumber or ('OR ' ~ cell.room.id) }}</b><div class="sub">{{ cell.room.department.name if cell.room.department else '' }}</div></td>
+        <td>{{ ui.badge(cell.room.status) }}</td>
+        <td>
+          {% if cell.surgery %}
+            {{ cell.surgery.procedureName or 'Surgery in progress' }}
+            <div class="sub">{{ cell.surgery.patient.name if cell.surgery.patient else '' }}{% if cell.surgery.surgeon and cell.surgery.surgeon.employee %}, {{ cell.surgery.surgeon.employee.name }}{% endif %}{% if cell.surgery.actualStart %}, started {{ cell.surgery.actualStart|ago }}{% endif %}</div>
+          {% elif cell.next %}
+            Next: {{ cell.next.procedureName or 'surgery' }}
+            <div class="sub">{{ cell.next.scheduledStart|dt('%a %d %b %H:%M') }}, {{ cell.next.patient.name if cell.next.patient else '' }}</div>
+          {% else %}<span class="faint">Nothing scheduled</span>{% endif %}
+        </td>
+        <td class="num">{{ utilization.get(cell.room.id, 0) }}%</td>
+        <td class="actions">
+          {% if cell.surgery %}{{ ui.action(url_for('surgery.complete', surgery_id=cell.surgery.id), "Complete", "btn sm primary", confirm="Mark this surgery as completed?") }}
+          {% elif cell.next and cell.room.status == 'Free' %}{{ ui.action(url_for('surgery.start', surgery_id=cell.next.id), "Start") }}{% endif %}
+        </td>
+      </tr>
       {% endfor %}
-    </div>
-    {% else %}{{ ui.empty("No operating rooms registered", "", "door") }}{% endif %}
-  </div>
+    </tbody>
+  </table></div>
+  {% else %}{{ ui.empty("No operating rooms in the database.") }}{% endif %}
 </div>
 
-<div class="toolbar reveal">
-  <div class="chips">
-    {{ ui.chip(url_for('surgery.index', status='upcoming'), "Scheduled & in progress", status_filter == 'upcoming') }}
-    {{ ui.chip(url_for('surgery.index', status='all'), "All history", status_filter == 'all') }}
+<div class="filters">
+  <div class="seg">
+    {{ ui.seg(url_for('surgery.index', status='upcoming'), "Scheduled and in progress", status_filter == 'upcoming') }}
+    {{ ui.seg(url_for('surgery.index', status='all'), "All", status_filter == 'all') }}
   </div>
-  <span class="grow"></span>
-  {{ ui.table_tools("surgery-table", "surgeries") }}
+  <span class="spacer"></span>
+  {{ ui.tools("surgery-table", "surgeries", filter=True) }}
 </div>
 
-<div class="card card-flush reveal">
-  <div class="card-body">
-    {% if surgeries %}
-    <div class="table-wrap">
-      <table class="table" id="surgery-table" data-enhance>
-        <thead><tr><th data-sort>#</th><th data-sort>Scheduled</th><th data-sort>Procedure</th><th data-sort>Patient</th><th data-sort>OR</th><th data-sort>Surgeon</th><th data-sort>Status</th><th class="actions"></th></tr></thead>
-        <tbody>
-          {% for s in surgeries %}
-          <tr>
-            <td class="mono">#{{ s.id }}</td>
-            <td class="mono" data-value="{{ s.scheduledStart }}">{{ s.scheduledStart|dt('%d %b %Y · %H:%M') }}</td>
-            <td class="cell-main">{{ s.procedureName or '—' }}</td>
-            <td>{{ s.patient.name if s.patient else '—' }}{% if s.admissionID %}<div class="cell-sub"><a href="{{ url_for('admissions.detail', admission_id=s.admissionID) }}">admission #{{ s.admissionID }}</a></div>{% endif %}</td>
-            <td class="mono">{{ s.operating_room.roomNumber if s.operating_room else '—' }}</td>
-            <td>{{ s.surgeon.employee.name if s.surgeon and s.surgeon.employee else '—' }}</td>
-            <td>{{ ui.pill(s.status, cls='pulse' if s.status == 'InProgress' else '') }}</td>
-            <td class="actions"><div class="btn-row" style="justify-content:flex-end">
-              {% if s.status == 'Scheduled' %}
-                {{ ui.action(url_for('surgery.start', surgery_id=s.id), "Start", "play", "btn btn-soft good btn-xs") }}
-                {{ ui.action(url_for('surgery.cancel', surgery_id=s.id), "", "x", "btn btn-ghost btn-xs", confirm="Cancel surgery #" ~ s.id ~ "?", confirm_label="Cancel surgery", danger=True) }}
-              {% elif s.status == 'InProgress' %}
-                {{ ui.action(url_for('surgery.complete', surgery_id=s.id), "Complete", "check", "btn btn-xs") }}
-              {% elif s.duration_minutes is not none %}<span class="small faint">{{ s.duration_minutes }} min</span>{% endif %}
-            </div></td>
-          </tr>
-          {% endfor %}
-        </tbody>
-      </table>
-    </div>
-    {% else %}
-      {{ ui.empty("No surgeries", "Schedule one to see it here.", "scalpel") }}
-    {% endif %}
+<div class="box">
+  {% if surgeries %}
+  <div class="table-wrap">
+    <table class="table" id="surgery-table" data-sortable>
+      <thead><tr><th data-sort class="num">#</th><th data-sort>Scheduled</th><th data-sort>Procedure</th><th data-sort>Patient</th><th data-sort>Room</th><th data-sort>Surgeon</th><th data-sort>Status</th><th></th></tr></thead>
+      <tbody>
+        {% for s in surgeries %}
+        <tr>
+          <td class="num">{{ s.id }}</td>
+          <td class="nowrap" data-value="{{ s.scheduledStart }}">{{ s.scheduledStart|dt }}</td>
+          <td>{{ s.procedureName or '-' }}</td>
+          <td>{{ s.patient.name if s.patient else '-' }}{% if s.admissionID %}<div class="sub"><a href="{{ url_for('admissions.detail', admission_id=s.admissionID) }}">admission #{{ s.admissionID }}</a></div>{% endif %}</td>
+          <td>{{ s.operating_room.roomNumber if s.operating_room else '-' }}</td>
+          <td>{{ s.surgeon.employee.name if s.surgeon and s.surgeon.employee else '-' }}</td>
+          <td>{{ ui.badge(s.status) }}</td>
+          <td class="actions">
+            {% if s.status == 'Scheduled' %}
+              {{ ui.action(url_for('surgery.start', surgery_id=s.id), "Start") }}
+              {{ ui.action(url_for('surgery.cancel', surgery_id=s.id), "Cancel", "btn sm danger", confirm="Cancel surgery #" ~ s.id ~ "?") }}
+            {% elif s.status == 'InProgress' %}
+              {{ ui.action(url_for('surgery.complete', surgery_id=s.id), "Complete", "btn sm primary") }}
+            {% elif s.duration_minutes is not none %}<span class="small faint">{{ s.duration_minutes }} min</span>{% endif %}
+          </td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
   </div>
+  {% else %}{{ ui.empty("No surgeries here.") }}{% endif %}
 </div>
 {% endblock %}

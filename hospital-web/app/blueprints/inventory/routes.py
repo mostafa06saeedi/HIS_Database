@@ -1,6 +1,7 @@
-"""Module 7 — Inventory: storage levels, stock movements, receiving."""
+"""Inventory: storage levels and stock movements."""
 from flask import flash, redirect, render_template, request, url_for
 from flask_wtf import FlaskForm
+from sqlalchemy.orm import joinedload
 from wtforms import IntegerField, SelectField, StringField
 from wtforms.validators import DataRequired, Length, NumberRange, Optional
 
@@ -15,7 +16,7 @@ from app.services import ops
 class MovementForm(FlaskForm):
     storageID = SelectField("Storage", coerce=int, validators=[DataRequired()])
     drugID = SelectField("Drug", coerce=int, validators=[DataRequired()])
-    type = SelectField("Movement", choices=[("IN", "Receive (IN)"), ("OUT", "Issue (OUT)")])
+    type = SelectField("Type", choices=[("IN", "Receive"), ("OUT", "Issue")])
     quantity = IntegerField("Quantity", validators=[DataRequired(), NumberRange(min=1)])
     reason = StringField("Reason", validators=[Optional(), Length(max=255)])
 
@@ -39,7 +40,9 @@ def index():
     movement_form, storage_form = _forms()
     storage_id = request.args.get("storage", type=int)
     kind = request.args.get("type", "")
-    query = StorageTransaction.query
+    query = StorageTransaction.query.options(
+        joinedload(StorageTransaction.storage), joinedload(StorageTransaction.drug)
+    )
     if storage_id:
         query = query.filter(StorageTransaction.storageID == storage_id)
     if kind:
@@ -81,7 +84,7 @@ def movement():
         except ops.OperationError as exc:
             flash(str(exc), "error")
         else:
-            flash(f"Stock movement recorded ({form.type.data} × {form.quantity.data}).", "success")
+            flash(f"Saved: {form.quantity.data} units {'in' if form.type.data == 'IN' else 'out'}.", "success")
     else:
         flash_form_errors(form)
     return redirect(url_for("inventory.index"))

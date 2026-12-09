@@ -1,6 +1,7 @@
-"""Module 5 — Lab & Imaging: requests -> results -> critical alerts."""
+"""Lab and imaging: requests, results and alerts for out-of-range values."""
 from flask import flash, g, redirect, render_template, request, url_for
 from flask_wtf import FlaskForm
+from sqlalchemy.orm import joinedload, selectinload
 from wtforms import SelectField, StringField
 from wtforms.validators import DataRequired, Length, Optional
 
@@ -18,7 +19,7 @@ from app.blueprints.common import (
 )
 from app.blueprints.lab import bp
 from app.extensions import db
-from app.models import Admission, Appointment, LabAlert, LabImagingRequest, Patient
+from app.models import Admission, Appointment, Doctor, LabAlert, LabImagingRequest, LabResult
 from app.services import ops
 
 
@@ -40,7 +41,12 @@ class LabResultForm(FlaskForm):
 def index():
     status = request.args.get("status", "")
     kind = request.args.get("type", "")
-    query = LabImagingRequest.query
+    query = LabImagingRequest.query.options(
+        joinedload(LabImagingRequest.employee),
+        joinedload(LabImagingRequest.appointment).joinedload(Appointment.patient),
+        joinedload(LabImagingRequest.admission).joinedload(Admission.patient),
+        selectinload(LabImagingRequest.results).joinedload(LabResult.reference_range),
+    )
     if status:
         query = query.filter(LabImagingRequest.status == status)
     if kind:
@@ -67,10 +73,10 @@ def index():
 @bp.route("/new", methods=["GET", "POST"])
 def create():
     form = LabRequestForm()
-    form.patientID.choices = patient_choices(blank="— select patient —")
+    form.patientID.choices = patient_choices(blank="Select a patient")
     form.employeeID.choices = doctor_choices()
     patient_id = request.values.get("patientID") or request.args.get("patient")
-    form.encounter.choices = encounter_choices(patient_id) if patient_id else [("", "— pick a patient first —")]
+    form.encounter.choices = encounter_choices(patient_id) if patient_id else [("", "Select a patient first")]
     if request.method == "GET":
         if patient_id:
             form.patientID.data = patient_id
@@ -96,8 +102,8 @@ def create():
 def detail(request_id):
     lab_request = db.get_or_404(LabImagingRequest, request_id)
     form = LabResultForm()
-    form.reference.choices = reference_choices(blank="— qualitative / not listed —")
-    form.reportedBy.choices = employee_choices(blank="— select —")
+    form.reference.choices = reference_choices(blank="Not in the list / qualitative")
+    form.reportedBy.choices = employee_choices(blank="Select")
     if g.user and g.user.employee_id:
         form.reportedBy.data = g.user.employee_id
     return render_template("lab/detail.html", lab_request=lab_request, form=form)
@@ -117,11 +123,11 @@ def start(request_id):
 
 @bp.route("/requests/<int:request_id>/result", methods=["POST"])
 def record_result(request_id):
-    """sp_RecordLabResult — trg_labresult_critical_alert raises the alert."""
+    """sp_RecordLabResult - trg_labresult_critical_alert raises the alert."""
     lab_request = db.get_or_404(LabImagingRequest, request_id)
     form = LabResultForm()
-    form.reference.choices = reference_choices(blank="—")
-    form.reportedBy.choices = employee_choices(blank="—")
+    form.reference.choices = reference_choices(blank="-")
+    form.reportedBy.choices = employee_choices(blank="-")
     if form.validate_on_submit():
         try:
             result, alert = ops.record_lab_result(
@@ -136,9 +142,9 @@ def record_result(request_id):
         else:
             if alert is not None:
                 doctor = alert.doctor.employee.name if alert.doctor and alert.doctor.employee else "the care team"
-                flash(f"Critical result — alert #{alert.id} routed to {doctor}.", "warning")
+                flash(f"Result is out of range. Lab alert #{alert.id} was sent to {doctor}.", "warning")
             else:
-                flash("Result recorded — within reference range.", "success")
+                flash("Result saved. It is within the reference range.", "success")
     else:
         flash_form_errors(form)
     return redirect(url_for("lab.detail", request_id=request_id))
@@ -147,7 +153,16 @@ def record_result(request_id):
 @bp.route("/alerts")
 def alerts():
     status_filter = request.args.get("status", "open")
-    query = LabAlert.query
+    query = LabAlert.query.options(
+        joinedload(LabAlert.doctor).joinedload(Doctor.employee),
+        joinedload(LabAlert.lab_result).options(
+            joinedload(LabResult.reference_range),
+            joinedload(LabResult.request).options(
+                joinedload(LabImagingRequest.appointment).joinedload(Appointment.patient),
+                joinedload(LabImagingRequest.admission).joinedload(Admission.patient),
+            ),
+        ),
+    )
     if status_filter == "open":
         query = query.filter(LabAlert.status != "Resolved")
     alert_rows = query.order_by(LabAlert.createdAt.desc(), LabAlert.id.desc()).all()

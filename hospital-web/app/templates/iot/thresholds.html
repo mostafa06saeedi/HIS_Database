@@ -1,49 +1,48 @@
 {% extends "shared/base.html" %}
 {% import "shared/macros.html" as ui %}
-{% block title %}Alert thresholds{% endblock %}
+{% block title %}Thresholds{% endblock %}
 
 {% block content %}
-{{ ui.page_header("Module 9 · IoT & Smart Alerts", "Alert <span class='grad'>thresholds</span>", "Hospital-wide standards (isGlobal = 1) plus physician-set, patient-specific overrides — the trigger always prefers the patient's own range.") }}
+{{ ui.header("Thresholds", "A reading outside these limits creates a vital alert. Patient-specific limits are used first.") }}
 
-<div class="grid grid-main">
-  <div class="card card-flush reveal">
-    <div class="card-body">
-      {% if thresholds %}
-      <div class="table-wrap">
-        <table class="table" data-enhance>
-          <thead><tr><th data-sort>Measurement</th><th>Normal range</th><th data-sort>Severity</th><th data-sort>Scope</th><th data-sort>Set by</th><th class="text-right">Alerts</th><th></th></tr></thead>
-          <tbody>
-            {% for t in thresholds %}
-            <tr>
-              <td class="cell-main">{{ ui.vital_label(t.measurementType) }}<div class="cell-sub mono">{{ t.measurementType }}</div></td>
-              <td><code>{{ t.minValue|num if t.minValue is not none else '−∞' }} – {{ t.maxValue|num if t.maxValue is not none else '∞' }}</code></td>
-              <td>{{ ui.pill(t.severity) }}</td>
-              <td>{% if t.isGlobal %}<span class="tag">{{ ui.icon("building", "i-sm") }} Global</span>{% else %}<span class="pill pill-violet">{{ t.patient.name if t.patient else 'patient-specific' }}</span>{% endif %}</td>
-              <td>{{ t.employee.name if t.employee else '—' }}<div class="cell-sub">{{ t.createdate|d }}</div></td>
-              <td class="mono text-right">{{ t.alerts|length }}</td>
-              <td class="actions">{% if current_user.role in ['Manager', 'Doctor'] and not t.alerts %}{{ ui.action(url_for('iot.delete_threshold', threshold_id=t.id), "", "trash", "btn btn-ghost btn-xs", confirm="Delete this threshold?", confirm_label="Delete", danger=True) }}{% endif %}</td>
-            </tr>
-            {% endfor %}
-          </tbody>
-        </table>
-      </div>
-      {% else %}{{ ui.empty("No thresholds", "Add the first one on the right.", "sliders") }}{% endif %}
+<div class="cols-wide">
+  <div class="box">
+    {% if thresholds %}
+    <div class="table-wrap">
+      <table class="table" data-sortable>
+        <thead><tr><th data-sort>Measurement</th><th>Allowed range</th><th data-sort>Severity</th><th data-sort>Applies to</th><th data-sort>Set by</th><th class="num">Alerts</th><th></th></tr></thead>
+        <tbody>
+          {% for t in thresholds %}
+          {% set used = alert_counts.get(t.id, 0) %}
+          <tr>
+            <td>{{ ui.vital(t.measurementType) }}</td>
+            <td class="nowrap">{{ t.minValue|num if t.minValue is not none else 'no min' }} to {{ t.maxValue|num if t.maxValue is not none else 'no max' }}</td>
+            <td>{{ ui.badge(t.severity) }}</td>
+            <td>{{ 'Everyone' if t.isGlobal else (t.patient.name if t.patient else 'One patient') }}</td>
+            <td>{{ t.employee.name if t.employee else '-' }}<div class="sub">{{ t.createdate|d }}</div></td>
+            <td class="num">{{ used }}</td>
+            <td class="actions">{% if current_user.role in ['Manager', 'Doctor'] and not used %}{{ ui.action(url_for('iot.delete_threshold', threshold_id=t.id), "Delete", "btn sm danger", confirm="Delete this threshold?") }}{% endif %}</td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
     </div>
+    {% else %}{{ ui.empty("No thresholds yet.") }}{% endif %}
   </div>
 
-  <div class="card reveal">
-    <div class="card-head"><div><h3 class="card-title">{{ ui.icon("plus") }} New threshold</h3><p class="card-sub">Doctors &amp; managers</p></div></div>
-    <div class="card-body">
+  <div class="box">
+    <div class="box-head"><h2>New threshold</h2></div>
+    <div class="box-body">
       {% if current_user.role in ['Manager', 'Doctor'] %}
       <form method="post" novalidate>
         {{ form.hidden_tag() }}
         {{ ui.field(form.measurementType) }}
-        <div class="form-grid">{{ ui.field(form.minValue, attrs={"step": "any"}) }}{{ ui.field(form.maxValue, attrs={"step": "any"}) }}</div>
+        <div class="form-row">{{ ui.field(form.minValue, attrs={"step": "any"}) }}{{ ui.field(form.maxValue, attrs={"step": "any"}) }}</div>
         {{ ui.field(form.severity) }}
-        {{ ui.field(form.patientID, help="Leave empty for a hospital-wide rule.") }}
-        <button class="btn btn-block" type="submit">{{ ui.icon("check") }} Save threshold</button>
+        {{ ui.field(form.patientID, help="Leave empty to apply it to everyone.") }}
+        <button class="btn primary" type="submit">Save</button>
       </form>
-      {% else %}<p class="dim small mb-0">Only doctors and managers can change thresholds.</p>{% endif %}
+      {% else %}<p class="note">Only doctors and managers can change thresholds.</p>{% endif %}
     </div>
   </div>
 </div>

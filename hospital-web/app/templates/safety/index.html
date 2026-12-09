@@ -1,55 +1,55 @@
 {% extends "shared/base.html" %}
 {% import "shared/macros.html" as ui %}
-{% block title %}Rx safety{% endblock %}
+{% block title %}Drug safety{% endblock %}
 
 {% block content %}
-{{ ui.page_header("Phase 2 · §5 Clinical Decision Support", "Prescription <span class='grad'>safety</span>", "vw_PendingSafetyAlerts — drug-interaction and allergy warnings logged by trg_prescriptionitem_safety_check the moment a drug is added to a prescription.") }}
+{{ ui.header("Drug safety", "Interaction and allergy warnings raised when a drug is added to a prescription. " ~ counts.open ~ " not reviewed yet" ~ (", " ~ counts.severe ~ " severe" if counts.severe else "") ~ ".") }}
 
-<div class="grid grid-3 mb-3">
-  {{ ui.kpi("Awaiting review", counts.open, "shield", "critical" if counts.open else "good", "not yet acknowledged", url_for('safety.index', status='open'), count=counts.open, alarm=counts.severe > 0) }}
-  {{ ui.kpi("Severe", counts.severe, "alert", "critical" if counts.severe else "good", "severe & still open", count=counts.severe) }}
-  {{ ui.kpi("All time", counts['all'], "list", "violet", "safety alerts logged", url_for('safety.index', status='all'), count=counts['all']) }}
-</div>
-
-<div class="toolbar reveal">
-  <div class="chips">
-    {{ ui.chip(url_for('safety.index', status='open'), "Open", status_filter == 'open', counts.open) }}
-    {{ ui.chip(url_for('safety.index', status='all'), "All", status_filter == 'all', counts['all']) }}
+<div class="filters">
+  <div class="seg">
+    {{ ui.seg(url_for('safety.index', status='open'), "Not reviewed (" ~ counts.open ~ ")", status_filter == 'open') }}
+    {{ ui.seg(url_for('safety.index', status='all'), "All (" ~ counts['all'] ~ ")", status_filter == 'all') }}
   </div>
+  <span class="spacer"></span>
+  {{ ui.tools("safety-table", "drug-safety", filter=True) }}
 </div>
 
-{% if alerts %}
-<div class="grid grid-2">
-  {% for a in alerts %}
-  {% set rx = a.item.prescription if a.item else None %}
-  <div class="card card-pad reveal" style="border-color: rgba(var(--{{ a.severity|tone }}-rgb), .35)">
-    <div class="row-between">
-      <div class="row"><span class="feed-icon t-{{ a.severity|tone }}">{{ ui.icon("alert" if a.alertType == 'Allergy' else "swap") }}</span>
-        <div><div class="strong">{{ 'Allergy' if a.alertType == 'Allergy' else 'Drug interaction' }} · {{ a.item.drug.name if a.item and a.item.drug else '?' }}{% if a.alertType == 'DrugInteraction' and a.related_drug %} ↔ {{ a.related_drug.name }}{% endif %}</div>
-        <div class="small faint">Alert #{{ a.id }} · {{ a.createdAt|dt }}</div></div></div>
-      {{ ui.pill(a.severity, cls='pulse' if not a.acknowledgedAt and a.severity == 'Severe' else '') }}
-    </div>
-    <p class="dim small" style="margin:12px 0">{{ a.message }}</p>
-    <div class="kv-grid" style="grid-template-columns: repeat(2, 1fr)">
-      <div><div class="kv-label">Patient</div><div class="kv-value">{{ rx.patient.name if rx and rx.patient else '—' }}</div></div>
-      <div><div class="kv-label">Prescription</div><div class="kv-value">{% if rx %}<a href="{{ url_for('pharmacy.detail', prescription_id=rx.id) }}">#{{ rx.id }}</a> · {{ rx.employee.name if rx.employee else '' }}{% else %}—{% endif %}</div></div>
-    </div>
-    <div class="divider"></div>
-    {% if a.acknowledgedAt %}
-      <div class="row small">{{ ui.pill('Resolved', 'Acknowledged') }}<span class="faint">{{ a.acknowledged_by.name if a.acknowledged_by else '' }} · {{ a.acknowledgedAt|dt }}</span></div>
-    {% else %}
-      <form method="post" action="{{ url_for('safety.acknowledge', alert_id=a.id) }}" class="form-inline">
-        {{ ui.csrf() }}
-        {% if not current_user.employee_id %}
-        <select name="employeeID"><option value="">acknowledge as…</option>{% for e in employees %}<option value="{{ e.id }}">{{ e.name }}</option>{% endfor %}</select>
-        {% endif %}
-        <button class="btn btn-sm" type="submit">{{ ui.icon("check") }} Acknowledge</button>
-      </form>
-    {% endif %}
+<div class="box">
+  {% if alerts %}
+  <div class="table-wrap">
+    <table class="table" id="safety-table" data-sortable>
+      <thead><tr><th data-sort class="num">#</th><th data-sort>Severity</th><th>Warning</th><th data-sort>Patient</th><th>Prescription</th><th data-sort>Time</th><th></th></tr></thead>
+      <tbody>
+        {% for a in alerts %}
+        {% set rx = a.item.prescription if a.item else None %}
+        <tr>
+          <td class="num">{{ a.id }}</td>
+          <td>{{ ui.badge(a.severity) }}</td>
+          <td>
+            {{ 'Allergy' if a.alertType == 'Allergy' else 'Interaction' }}: {{ a.item.drug.name if a.item and a.item.drug else '?' }}{% if a.alertType == 'DrugInteraction' and a.related_drug %} with {{ a.related_drug.name }}{% endif %}
+            <div class="sub">{{ a.message }}</div>
+          </td>
+          <td>{{ rx.patient.name if rx and rx.patient else '-' }}</td>
+          <td>{% if rx %}<a href="{{ url_for('pharmacy.detail', prescription_id=rx.id) }}">#{{ rx.id }}</a><div class="sub">{{ rx.employee.name if rx.employee else '' }}</div>{% else %}-{% endif %}</td>
+          <td class="nowrap" data-value="{{ a.createdAt }}">{{ a.createdAt|dt }}</td>
+          <td class="actions">
+            {% if a.acknowledgedAt %}
+              <span class="small muted">Reviewed{% if a.acknowledged_by %} by {{ a.acknowledged_by.name }}{% endif %}</span>
+            {% else %}
+            <form method="post" action="{{ url_for('safety.acknowledge', alert_id=a.id) }}" class="inline">
+              {{ ui.csrf() }}
+              {% if not current_user.employee_id %}
+              <select name="employeeID" aria-label="Reviewed by"><option value="">Who?</option>{% for e in employees %}<option value="{{ e.id }}">{{ e.name }}</option>{% endfor %}</select>
+              {% endif %}
+              <button class="btn sm" type="submit">Mark reviewed</button>
+            </form>
+            {% endif %}
+          </td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
   </div>
-  {% endfor %}
+  {% else %}{{ ui.empty("No warnings.") }}{% endif %}
 </div>
-{% else %}
-<div class="card">{{ ui.empty("No safety alerts", "Every prescription is clear of known interactions and allergies.", "shield") }}</div>
-{% endif %}
 {% endblock %}

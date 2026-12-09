@@ -1,8 +1,9 @@
-"""User account administration (Manager only) — UserAccount table."""
+"""User account administration (Manager only) - UserAccount table."""
 from collections import Counter
 
 from flask import flash, redirect, render_template, request, url_for
 from flask_wtf import FlaskForm
+from sqlalchemy.orm import joinedload
 from wtforms import PasswordField, SelectField, StringField
 from wtforms.validators import DataRequired, Length, Optional
 
@@ -15,17 +16,17 @@ from app.services import ops
 
 class AccountForm(FlaskForm):
     username = StringField("Username", validators=[DataRequired(), Length(max=100)])
-    password = PasswordField("Initial password", validators=[DataRequired(), Length(min=6, max=100)])
+    password = PasswordField("Password", validators=[DataRequired(), Length(min=6, max=100)])
     role = SelectField("Role", choices=[(r, r) for r in ops.ALL_ROLES], validators=[DataRequired()])
-    employeeID = SelectField("Employee (staff roles)", coerce=int, validators=[Optional()])
-    patientID = SelectField("Patient (Patient role)", validators=[Optional()])
+    employeeID = SelectField("Employee", coerce=int, validators=[Optional()])
+    patientID = SelectField("Patient", validators=[Optional()])
 
 
 @bp.route("/")
 def index():
     role = request.args.get("role", "")
     term = request.args.get("q", "").strip()
-    query = UserAccount.query
+    query = UserAccount.query.options(joinedload(UserAccount.employee), joinedload(UserAccount.patient))
     if role:
         query = query.filter(UserAccount.role == role)
     if term:
@@ -45,8 +46,8 @@ def index():
 @bp.route("/new", methods=["GET", "POST"])
 def create():
     form = AccountForm()
-    form.employeeID.choices = employee_choices(blank="— select employee —")
-    form.patientID.choices = patient_choices(blank="— select patient —")
+    form.employeeID.choices = employee_choices(blank="Select an employee")
+    form.patientID.choices = patient_choices(blank="Select a patient")
     if form.validate_on_submit():
         try:
             account = ops.create_account(

@@ -3,8 +3,8 @@ Authentication & role-based access for the console.
 
 Credentials live in [UserAccount] exactly as security_login_system.sql
 writes them (salted SHA2_256 over an nvarchar string), so every account
-created by sp_RegisterEmployeeLogin / sp_RegisterPatientLogin — including
-the seeded demo accounts in sample.sql — can sign in here, and accounts
+created by sp_RegisterEmployeeLogin / sp_RegisterPatientLogin - including
+the seeded demo accounts in sample.sql - can sign in here, and accounts
 created here work with sp_Login.
 
 Access is decided per blueprint, mirroring the database roles

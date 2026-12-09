@@ -3,21 +3,21 @@
 {% block title %}New lab request{% endblock %}
 
 {% block content %}
-{{ ui.page_header("Module 5 · Lab & Imaging", "New <span class='grad'>lab / imaging</span> request", "sp_RequestLabImaging — every request belongs to an outpatient appointment or an inpatient admission (CK_Labimagingrequest_source).") }}
+{{ ui.header("New lab request") }}
 
-<div class="card form-card reveal">
-  <div class="card-body">
+<div class="box form">
+  <div class="box-body">
     <form method="post" novalidate>
       {{ form.hidden_tag() }}
-      {{ ui.field(form.patientID, help="Choosing a patient loads their appointments and admissions.", attrs={"data-refresh": "1"}) }}
+      {{ ui.field(form.patientID, help="Pick the patient first, then the visit the test belongs to.", attrs={"data-refresh": "1"}) }}
       {{ ui.field(form.encounter) }}
-      <div class="form-grid">
+      <div class="form-row">
         {{ ui.field(form.employeeID) }}
         {{ ui.field(form.type) }}
       </div>
       <div class="form-actions">
-        <a class="btn btn-ghost" href="{{ url_for('lab.index') }}">Cancel</a>
-        <button class="btn" type="submit">{{ ui.icon("flask") }} Send to lab</button>
+        <button class="btn primary" type="submit">Send request</button>
+        <a class="btn" href="{{ url_for('lab.index') }}">Cancel</a>
       </div>
     </form>
   </div>

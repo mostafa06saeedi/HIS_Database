@@ -3,27 +3,24 @@
 {% block title %}My lab results{% endblock %}
 
 {% block content %}
-{{ ui.page_header("Patient portal · vw_MyLabResults", "My <span class='grad'>lab results</span>", "Results outside the reference range are flagged and were automatically sent to your doctor.") }}
+{{ ui.header("My lab results", "Results outside the normal range are marked. Your doctor is notified about them automatically.") }}
 
-<div class="card card-flush reveal">
-  <div class="card-body">
-    {% if results %}
-    <div class="table-wrap"><table class="table" data-enhance>
-      <thead><tr><th data-sort>Date</th><th data-sort>Test</th><th class="text-right">Result</th><th>Reference range</th><th>Flag</th><th>Notes</th></tr></thead>
-      <tbody>
-        {% for r in results %}
-        <tr>
-          <td class="mono" data-value="{{ r.date }}">{{ r.date|d }}</td>
-          <td class="cell-main">{{ r.reference_range.type if r.reference_range else (r.request.type if r.request else 'Result') }}</td>
-          <td class="mono text-right {{ 'tone-critical' if r.flag in ['low', 'high'] }}">{{ r.value }} {{ r.reference_range.unit if r.reference_range and r.reference_range.unit else '' }}</td>
-          <td class="small dim">{{ r.reference_range.range_label if r.reference_range else '—' }}</td>
-          <td>{% if r.flag in ['low', 'high'] %}{{ ui.pill(r.flag, r.flag|upper) }}{% elif r.flag == 'normal' %}{{ ui.pill('normal', 'Normal') }}{% else %}<span class="faint">—</span>{% endif %}</td>
-          <td class="dim">{{ r.description or '—' }}</td>
-        </tr>
-        {% endfor %}
-      </tbody>
-    </table></div>
-    {% else %}{{ ui.empty("No results yet", "Results appear here as soon as the lab reports them.", "flask") }}{% endif %}
-  </div>
+<div class="box">
+  {% if results %}
+  <div class="table-wrap"><table class="table" data-sortable>
+    <thead><tr><th data-sort>Date</th><th data-sort>Test</th><th class="num">Result</th><th>Normal range</th><th>Notes</th></tr></thead>
+    <tbody>
+      {% for r in results %}
+      <tr>
+        <td class="nowrap" data-value="{{ r.date }}">{{ r.date|d }}</td>
+        <td>{{ r.reference_range.type if r.reference_range else (r.request.type if r.request else 'Result') }}</td>
+        <td class="num {{ 'bad-text' if r.flag in ['low', 'high'] }}">{{ r.value }} {{ r.reference_range.unit if r.reference_range and r.reference_range.unit else '' }}{% if r.flag in ['low', 'high'] %} ({{ r.flag }}){% endif %}</td>
+        <td class="small muted">{{ r.reference_range.range_label if r.reference_range else '-' }}</td>
+        <td class="muted">{{ r.description or '-' }}</td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table></div>
+  {% else %}{{ ui.empty("No results yet. They show up here once the lab reports them.") }}{% endif %}
 </div>
 {% endblock %}

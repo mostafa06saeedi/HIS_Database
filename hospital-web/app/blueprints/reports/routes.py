@@ -1,10 +1,12 @@
-"""Phase 2 §1 §3 §4 §6 — analytics & management reporting."""
+"""Reports: diagnoses, outcomes, department KPIs, workload and drug use."""
 import csv
 import io
 from collections import Counter, defaultdict
 from datetime import date
 
 from flask import Response, abort, flash, redirect, render_template, url_for
+from sqlalchemy import func
+from sqlalchemy.orm import joinedload, selectinload
 
 from app.blueprints.reports import bp
 from app.extensions import db
@@ -12,10 +14,16 @@ from app.models import (
     Admission,
     Alert,
     Appointment,
+    Bed,
     DailyDepartmentStats,
     Department,
     DoctorDiagnosis,
+    Drug,
+    ICDDisease,
     LabImagingRequest,
+    Log,
+    OperatingRoom,
+    Patient,
     Prescription,
     PrescriptionItem,
     SurgeryRecord,
@@ -23,58 +31,71 @@ from app.models import (
 )
 from app.services import ops
 
-OUTCOME_ORDER = ["Recovered", "Improved", "Unchanged", "Worsened", "Relapsed", "Deceased", "ReferredOut"]
-OUTCOME_TONES = {
-    "Recovered": "good", "Improved": "cyan", "Unchanged": "warn", "Worsened": "critical",
-    "Relapsed": "violet", "Deceased": "muted", "ReferredOut": "info",
-}
-
 
 def _disease_frequency(limit=12):
     """vw_DiseaseFrequency."""
-    counts = Counter()
-    names = {}
-    for diagnosis in DoctorDiagnosis.query.all():
-        if diagnosis.icd:
-            counts[diagnosis.icd.id] += 1
-            names[diagnosis.icd.id] = (diagnosis.icd.code, diagnosis.icd.name)
-    rows = [
-        {"code": names[icd][0], "name": names[icd][1], "count": count}
-        for icd, count in counts.most_common(limit)
-    ]
-    return rows
+    count = func.count(DoctorDiagnosis.id)
+    rows = (
+        db.session.query(ICDDisease.code, ICDDisease.name, count)
+        .join(DoctorDiagnosis, DoctorDiagnosis.icdID == ICDDisease.id)
+        .group_by(ICDDisease.id, ICDDisease.code, ICDDisease.name)
+        .order_by(count.desc(), ICDDisease.code)
+        .limit(limit)
+        .all()
+    )
+    return [{"code": code, "name": name, "count": n} for code, name, n in rows]
 
 
 def _treatment_effectiveness():
     """vw_TreatmentEffectiveness."""
+    rows = (
+        db.session.query(ICDDisease.name, TreatmentOutcome.outcomeStatus, func.count(TreatmentOutcome.id))
+        .join(DoctorDiagnosis, TreatmentOutcome.doctordiagnosisID == DoctorDiagnosis.id)
+        .join(ICDDisease, DoctorDiagnosis.icdID == ICDDisease.id)
+        .filter(TreatmentOutcome.outcomeStatus.isnot(None))
+        .group_by(ICDDisease.name, TreatmentOutcome.outcomeStatus)
+        .all()
+    )
     by_disease = defaultdict(Counter)
-    for outcome in TreatmentOutcome.query.all():
-        if outcome.outcomeStatus and outcome.diagnosis and outcome.diagnosis.icd:
-            by_disease[outcome.diagnosis.icd.name][outcome.outcomeStatus] += 1
-    rows = []
-    for disease, statuses in sorted(by_disease.items()):
+    for disease, status, n in rows:
+        by_disease[disease][status] += n
+    result = []
+    for disease, statuses in by_disease.items():
         total = sum(statuses.values())
         good = statuses.get("Recovered", 0) + statuses.get("Improved", 0)
-        rows.append({
+        result.append({
             "disease": disease,
             "total": total,
             "statuses": statuses,
             "success": round(100.0 * good / total) if total else 0,
         })
-    rows.sort(key=lambda r: -r["total"])
-    return rows
+    result.sort(key=lambda r: (-r["total"], r["disease"]))
+    return result
+
+
+def _admissions_with_beds():
+    return Admission.query.options(
+        joinedload(Admission.bed),
+        selectinload(Admission.patient).selectinload(Patient.admissions),
+    ).all()
 
 
 def _department_kpis():
     """vw_KPI_ReadmissionRate + vw_KPI_AvgLengthOfStay + vw_KPI_AvgWaitTime."""
-    admissions = Admission.query.all()
-    appointments = Appointment.query.all()
+    admissions = _admissions_with_beds()
+    waits_by_dept = defaultdict(list)
+    timed = Appointment.query.filter(
+        Appointment.checkInTime.isnot(None), Appointment.serviceStartTime.isnot(None)
+    )
+    for appointment in timed:
+        if appointment.wait_minutes is not None:
+            waits_by_dept[appointment.departmentID].append(appointment.wait_minutes)
     rows = []
     for dept in Department.query.order_by(Department.name).all():
         closed = [a for a in admissions if a.bed and a.bed.departmentID == dept.id and a.exitdate is not None]
         readmissions = sum(1 for a in closed if a.is_readmission_30day)
         stays = [a.length_of_stay_days for a in closed if a.length_of_stay_days is not None]
-        waits = [ap.wait_minutes for ap in appointments if ap.departmentID == dept.id and ap.wait_minutes is not None]
+        waits = waits_by_dept.get(dept.id, [])
         if not closed and not waits:
             continue
         rows.append({
@@ -90,19 +111,26 @@ def _department_kpis():
 
 def _busiest_departments():
     """vw_BusiestDepartments."""
-    admissions = Admission.query.all()
-    surgeries = SurgeryRecord.query.all()
+    admissions = Counter(
+        dept_id for (dept_id,) in db.session.query(Bed.departmentID).join(Admission, Admission.bedID == Bed.id)
+    )
+    appointments = dict(
+        db.session.query(Appointment.departmentID, func.count(Appointment.id)).group_by(Appointment.departmentID).all()
+    )
+    surgeries = Counter(
+        dept_id
+        for (dept_id,) in db.session.query(OperatingRoom.departmentID).join(
+            SurgeryRecord, SurgeryRecord.operatingRoomID == OperatingRoom.id
+        )
+    )
     rows = []
     for dept in Department.query.order_by(Department.name).all():
-        total_admissions = sum(1 for a in admissions if a.bed and a.bed.departmentID == dept.id)
-        total_appointments = Appointment.query.filter(Appointment.departmentID == dept.id).count()
-        total_surgeries = sum(1 for s in surgeries if s.operating_room and s.operating_room.departmentID == dept.id)
         rows.append({
             "department": dept.name,
-            "totalAdmissions": total_admissions,
-            "totalAppointments": total_appointments,
-            "totalSurgeries": total_surgeries,
-            "workload": total_admissions + total_appointments + total_surgeries,
+            "totalAdmissions": admissions.get(dept.id, 0),
+            "totalAppointments": appointments.get(dept.id, 0),
+            "totalSurgeries": surgeries.get(dept.id, 0),
+            "workload": admissions.get(dept.id, 0) + appointments.get(dept.id, 0) + surgeries.get(dept.id, 0),
         })
     rows.sort(key=lambda r: r["workload"], reverse=True)
     return rows
@@ -110,34 +138,41 @@ def _busiest_departments():
 
 def _drug_consumption(limit=12):
     """vw_DrugConsumptionReport."""
-    totals = Counter()
-    patients = defaultdict(set)
-    names = {}
-    for item in PrescriptionItem.query.join(Prescription).filter(Prescription.status == "Dispensed").all():
-        if not item.drug:
-            continue
-        totals[item.drug.id] += item.quantity or 0
-        names[item.drug.id] = item.drug.name
-        if item.prescription and item.prescription.patientID:
-            patients[item.drug.id].add(item.prescription.patientID)
+    quantity = func.coalesce(func.sum(PrescriptionItem.quantity), 0)
+    rows = (
+        db.session.query(Drug.name, quantity, func.count(func.distinct(Prescription.patientID)))
+        .join(PrescriptionItem, PrescriptionItem.drugID == Drug.id)
+        .join(Prescription, PrescriptionItem.prescriptionID == Prescription.id)
+        .filter(Prescription.status == "Dispensed")
+        .group_by(Drug.id, Drug.name)
+        .order_by(quantity.desc(), Drug.name)
+        .limit(limit)
+        .all()
+    )
     return [
-        {"drug": names[drug_id], "totalQuantityDispensed": qty, "distinctPatients": len(patients[drug_id])}
-        for drug_id, qty in totals.most_common(limit)
+        {"drug": name, "totalQuantityDispensed": int(qty or 0), "distinctPatients": patients}
+        for name, qty, patients in rows
     ]
 
 
 def _alert_frequency():
-    counts = Counter()
-    for alert in Alert.query.all():
-        if alert.log:
-            counts[alert.log.type] += 1
-    return counts.most_common()
+    count = func.count(Alert.id)
+    return (
+        db.session.query(Log.type, count)
+        .join(Alert, Alert.logID == Log.id)
+        .group_by(Log.type)
+        .order_by(count.desc())
+        .all()
+    )
 
 
 def _lab_turnaround():
     """Request date -> first result date, in days, per request type."""
     buckets = defaultdict(list)
-    for request in LabImagingRequest.query.filter(LabImagingRequest.status == "Completed").all():
+    completed = LabImagingRequest.query.options(selectinload(LabImagingRequest.results)).filter(
+        LabImagingRequest.status == "Completed"
+    )
+    for request in completed:
         result_dates = [r.date for r in request.results if r.date]
         if request.date and result_dates:
             buckets[request.type or "Lab"].append((min(result_dates) - request.date).days)
@@ -145,47 +180,33 @@ def _lab_turnaround():
 
 
 def _occupancy_history():
-    rows = DailyDepartmentStats.query.order_by(DailyDepartmentStats.statDate).all()
-    by_date = defaultdict(lambda: [0, 0])
-    for row in rows:
-        by_date[row.statDate][0] += row.occupiedBeds or 0
-        by_date[row.statDate][1] += row.totalBeds or 0
-    labels = sorted(by_date)
+    rows = db.session.query(
+        DailyDepartmentStats.statDate,
+        func.sum(DailyDepartmentStats.occupiedBeds),
+        func.sum(DailyDepartmentStats.totalBeds),
+    ).group_by(DailyDepartmentStats.statDate).order_by(DailyDepartmentStats.statDate).all()
     return {
-        "labels": [d.strftime("%b %d") for d in labels],
-        "values": [round(100.0 * by_date[d][0] / by_date[d][1], 1) if by_date[d][1] else 0 for d in labels],
+        "labels": [day.strftime("%d %b") for day, _, _ in rows],
+        "values": [round(100.0 * (occupied or 0) / total, 1) if total else 0 for _, occupied, total in rows],
     }
 
 
 @bp.route("/")
 def index():
     disease = _disease_frequency()
-    effectiveness = _treatment_effectiveness()
-    kpis = _department_kpis()
     busiest = _busiest_departments()
-    drugs = _drug_consumption()
-    alert_freq = _alert_frequency()
     occupancy = _occupancy_history()
     snapshot = (
-        DailyDepartmentStats.query.filter(DailyDepartmentStats.statDate == date.today())
+        DailyDepartmentStats.query.options(joinedload(DailyDepartmentStats.department))
+        .filter(DailyDepartmentStats.statDate == date.today())
         .order_by(DailyDepartmentStats.departmentID)
         .all()
     )
-
     charts = {
         "disease": {
             "type": "bar", "horizontal": True,
-            "labels": [f"{r['code']} · {r['name'][:32]}" for r in disease],
+            "labels": [f"{r['code']} {r['name'][:32]}" for r in disease],
             "datasets": [{"label": "Diagnoses", "data": [r["count"] for r in disease], "tone": "cyan"}],
-        },
-        "effectiveness": {
-            "type": "bar", "stacked": True, "horizontal": True,
-            "labels": [r["disease"][:34] for r in effectiveness],
-            "datasets": [
-                {"label": status, "data": [r["statuses"].get(status, 0) for r in effectiveness], "tone": OUTCOME_TONES[status]}
-                for status in OUTCOME_ORDER
-                if any(r["statuses"].get(status) for r in effectiveness)
-            ],
         },
         "workload": {
             "type": "bar", "stacked": True,
@@ -196,42 +217,23 @@ def index():
                 {"label": "Surgeries", "data": [r["totalSurgeries"] for r in busiest], "tone": "warn"},
             ],
         },
-        "drugs": {
-            "type": "bar",
-            "labels": [r["drug"] for r in drugs],
-            "datasets": [{"label": "Units dispensed", "data": [r["totalQuantityDispensed"] for r in drugs], "tone": "good"}],
-        },
-        "alerts": {
-            "type": "doughnut",
-            "labels": [name for name, _ in alert_freq],
-            "datasets": [{"label": "Alerts", "data": [count for _, count in alert_freq],
-                          "tones": ["critical", "warn", "violet", "cyan", "info", "good", "muted"]}],
-        },
-        "stay": {
-            "type": "bar",
-            "labels": [r["department"] for r in kpis],
-            "datasets": [
-                {"label": "Avg stay (days)", "data": [r["avgLengthOfStayDays"] or 0 for r in kpis], "tone": "violet"},
-                {"label": "Avg wait (min)", "data": [r["avgWaitMinutes"] or 0 for r in kpis], "tone": "cyan"},
-            ],
-        },
         "occupancy": {
             "type": "line",
             "labels": occupancy["labels"],
-            "datasets": [{"label": "Hospital occupancy %", "data": occupancy["values"], "tone": "critical", "fill": True}],
+            "datasets": [{"label": "Occupancy %", "data": occupancy["values"], "tone": "critical"}],
         },
     }
     return render_template(
         "reports/index.html",
         disease_frequency=disease,
-        treatment_effectiveness=effectiveness,
-        department_kpis=kpis,
+        treatment_effectiveness=_treatment_effectiveness(),
+        department_kpis=_department_kpis(),
         busiest_departments=busiest,
-        drug_consumption=drugs,
+        drug_consumption=_drug_consumption(),
+        alert_frequency=_alert_frequency(),
         lab_turnaround=_lab_turnaround(),
         daily_snapshot=snapshot,
         charts=charts,
-        outcome_order=OUTCOME_ORDER,
     )
 
 

@@ -3,90 +3,86 @@
 {% block title %}Device #{{ device.id }}{% endblock %}
 
 {% block content %}
-{% call ui.page_header("Device #" ~ device.id ~ " · " ~ (device.macaddress or "no MAC"), device.type or "IoT device", ("Assigned to " ~ (assignment.target_label|e) ~ " since " ~ (assignment.assignedAt|d)) if assignment else "Not assigned — readings are checked against global thresholds only.") %}
-  <form method="post" action="{{ url_for('iot.set_status', device_id=device.id) }}" class="row">
+{% call ui.header((device.type or "Device") ~ " #" ~ device.id, ("Assigned to " ~ assignment.target_label ~ " since " ~ (assignment.assignedAt|d)) if assignment else "Not assigned") %}
+  <form method="post" action="{{ url_for('iot.set_status', device_id=device.id) }}" class="inline">
     {{ ui.csrf() }}
-    <select name="status" class="input select-inline" onchange="this.form.submit()">
+    <select name="status" onchange="this.form.submit()" aria-label="Device status">
       {% for s in ['Active', 'Inactive', 'UnderMaintenance'] %}<option value="{{ s }}" {{ 'selected' if device.status == s }}>{{ s|status_label }}</option>{% endfor %}
     </select>
   </form>
-  {{ ui.pill(device.status) }}
 {% endcall %}
 
-<div class="grid grid-main">
-  <div class="stack">
-    {% if charts %}
+<div class="cols-wide">
+  <div>
     {% for kind, spec in charts.items() %}
-    <div class="card reveal">
-      <div class="card-head"><div><h3 class="card-title">{{ ui.icon("activity") }} {{ ui.vital_label(kind) }}</h3><p class="card-sub">{{ spec.labels|length }} readings{% if spec.band %} · green band = global threshold {{ spec.band[0]|num }}–{{ spec.band[1]|num }}{% endif %}</p></div></div>
-      <div class="card-body">{{ ui.chart(spec) }}</div>
+    <div class="box">
+      <div class="box-head"><h2>{{ ui.vital(kind) }}</h2><span class="small muted">{{ spec.labels|length }} readings{% if spec.limits %}, alert outside {{ spec.limits }}{% endif %}</span></div>
+      <div class="box-body">{{ ui.chart(spec) }}</div>
     </div>
-    {% endfor %}
     {% else %}
-    <div class="card">{{ ui.empty("No readings yet", "Log a reading on the right — out-of-range values raise an alert.", "activity") }}</div>
-    {% endif %}
+    <div class="box">{{ ui.empty("No readings from this device yet.") }}</div>
+    {% endfor %}
 
-    <div class="card card-flush reveal">
-      <div class="card-head"><h3 class="card-title">{{ ui.icon("list") }} Recent readings</h3></div>
-      <div class="card-body mt-1">
-        {% if logs %}
-        <div class="table-wrap"><table class="table table-compact">
-          <thead><tr><th>Time</th><th>Measure</th><th class="text-right">Value</th><th>Alert</th></tr></thead>
-          <tbody>
-            {% for log in logs %}
-            <tr><td class="mono">{{ log.timestamp|dt }}</td><td>{{ ui.vital_label(log.type) }}</td><td class="mono text-right">{{ log.value|num }} {{ log.unit or '' }}</td>
-              <td>{% for alert in log.alerts %}{{ ui.pill(alert.status if alert.status == 'Resolved' else alert.severity, alert.severity ~ ' · ' ~ (alert.status|status_label)) }}{% else %}<span class="faint small">within range</span>{% endfor %}</td></tr>
-            {% endfor %}
-          </tbody>
-        </table></div>
-        {% else %}{{ ui.empty("No readings", "", "list") }}{% endif %}
-      </div>
+    <div class="box">
+      <div class="box-head"><h2>Recent readings</h2><span class="small muted">MAC {{ device.macaddress or 'not set' }}</span></div>
+      {% if logs %}
+      <div class="table-wrap"><table class="table">
+        <thead><tr><th>Time</th><th>Measurement</th><th class="num">Value</th><th>Alert</th></tr></thead>
+        <tbody>
+          {% for log in logs %}
+          <tr>
+            <td class="nowrap">{{ log.timestamp|dt }}</td>
+            <td>{{ ui.vital(log.type) }}</td>
+            <td class="num {{ 'bad-text' if log.alerts }}">{{ log.value|num }} {{ log.unit or '' }}</td>
+            <td>{% for alert in log.alerts %}{{ ui.badge(alert.status if alert.status == 'Resolved' else alert.severity, alert.severity ~ ', ' ~ (alert.status|status_label|lower)) }}{% else %}<span class="faint">-</span>{% endfor %}</td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table></div>
+      {% else %}{{ ui.empty("No readings.") }}{% endif %}
     </div>
   </div>
 
-  <div class="stack">
-    <div class="card glow reveal">
-      <div class="card-head"><div><h3 class="card-title">{{ ui.icon("heart-pulse") }} Log a reading</h3><p class="card-sub">sp_RecordDeviceLog → trg_iotlog_alert</p></div></div>
-      <div class="card-body">
+  <div>
+    <div class="box">
+      <div class="box-head"><h2>Add a reading</h2></div>
+      <div class="box-body">
         <form method="post" action="{{ url_for('iot.add_reading', device_id=device.id) }}" novalidate>
           {{ reading_form.hidden_tag() }}
           {{ ui.field(reading_form.type) }}
-          <div class="form-grid">{{ ui.field(reading_form.value, attrs={"step": "any", "placeholder": "e.g. 118"}) }}{{ ui.field(reading_form.unit, attrs={"placeholder": "auto"}) }}</div>
-          <button class="btn btn-block" type="submit">{{ ui.icon("zap") }} Send reading</button>
+          <div class="form-row">{{ ui.field(reading_form.value, attrs={"step": "any"}) }}{{ ui.field(reading_form.unit, attrs={"placeholder": "default"}) }}</div>
+          <button class="btn primary" type="submit">Save reading</button>
         </form>
-        <p class="xs faint mt-2 mb-0">A patient-specific threshold wins over the hospital-wide one, exactly like the trigger.</p>
+        <p class="note" style="margin-top:10px">Values outside the threshold create an alert. A patient's own threshold is used before the global one.</p>
       </div>
     </div>
 
-    <div class="card reveal">
-      <div class="card-head"><div><h3 class="card-title">{{ ui.icon("link") }} Assignment</h3><p class="card-sub">devicetransfer — previous assignment closes automatically</p></div></div>
-      <div class="card-body">
+    <div class="box">
+      <div class="box-head"><h2>Assignment</h2></div>
+      <div class="box-body">
         {% if assignment %}
-        <div class="banner t-violet mb-2">{{ ui.icon("link") }}<div>On <b>{{ assignment.target_label }}</b>{% if assignment.bedID %} · bed {{ assignment.bedID }}{% endif %} since {{ assignment.assignedAt|d }}</div></div>
-        {{ ui.action(url_for('iot.unassign', device_id=device.id), "Unassign device", "unlink", "btn btn-ghost btn-sm btn-block", confirm="Unassign device #" ~ device.id ~ "?", confirm_label="Unassign") }}
-        <div class="divider"></div>
+        <p style="margin-top:0">On <b>{{ assignment.target_label }}</b>{% if assignment.bedID %}, bed {{ assignment.bedID }}{% endif %} since {{ assignment.assignedAt|d }}.</p>
+        <p>{{ ui.action(url_for('iot.unassign', device_id=device.id), "Unassign", confirm="Unassign device #" ~ device.id ~ "?") }}</p>
+        <hr>
         {% endif %}
         <form method="post" action="{{ url_for('iot.assign', device_id=device.id) }}" novalidate>
           {{ assign_form.hidden_tag() }}
-          {{ ui.field(assign_form.patientID, help="Active admission and bed are linked automatically.") }}
+          {{ ui.field(assign_form.patientID, help="The patient's current admission and bed are filled in automatically.") }}
           {{ ui.field(assign_form.departmentID) }}
-          <button class="btn btn-soft btn-sm btn-block" type="submit">{{ ui.icon("link") }} {{ 'Reassign' if assignment else 'Assign' }}</button>
+          <button class="btn" type="submit">{{ 'Reassign' if assignment else 'Assign' }}</button>
         </form>
       </div>
     </div>
 
-    <div class="card reveal">
-      <div class="card-head"><h3 class="card-title">{{ ui.icon("clock") }} Assignment history</h3></div>
-      <div class="card-body">
-        {% if transfers %}
-        <ul class="timeline">
-          {% for t in transfers %}
-          <li class="tl-item"><span class="tl-icon t-{{ 'violet' if t.is_active else 'muted' }}">{{ ui.icon("link") }}</span>
-            <div class="tl-body"><div class="tl-title">{{ t.target_label }}</div><div class="tl-meta">{{ t.assignedAt|d }} → {{ t.unassignedAt|d if t.unassignedAt else 'now' }}</div></div></li>
-          {% endfor %}
-        </ul>
-        {% else %}<p class="dim small mb-0">Never assigned.</p>{% endif %}
-      </div>
+    <div class="box">
+      <div class="box-head"><h2>History</h2></div>
+      {% if transfers %}
+      <ul class="list box-body">
+        {% for t in transfers %}
+        <li><div class="grow">{{ t.target_label }}<div class="small faint">{{ t.assignedAt|d }} to {{ t.unassignedAt|d if t.unassignedAt else 'now' }}</div></div>{% if t.is_active %}{{ ui.badge('Active', 'Current') }}{% endif %}</li>
+        {% endfor %}
+      </ul>
+      {% else %}{{ ui.empty("Never assigned.") }}{% endif %}
     </div>
   </div>
 </div>

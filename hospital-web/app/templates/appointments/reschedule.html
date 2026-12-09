@@ -3,33 +3,29 @@
 {% block title %}Reschedule #{{ appointment.id }}{% endblock %}
 
 {% block content %}
-{{ ui.page_header("Appointment #" ~ appointment.id, "Reschedule <span class='grad'>appointment</span>", "sp_RescheduleAppointment — the status becomes Rescheduled and the new slot is conflict-checked.") }}
+{{ ui.header("Reschedule appointment #" ~ appointment.id) }}
 
-<div class="grid grid-side">
-  <div class="card card-pad reveal">
-    {{ ui.person(appointment.patient.name if appointment.patient else '—', appointment.patientID, size="") }}
-    <div class="divider"></div>
-    <div class="kv-grid">
-      <div><div class="kv-label">Current slot</div><div class="kv-value mono">{{ appointment.date|d }} · {{ appointment.time|hm }}</div></div>
-      <div><div class="kv-label">Physician</div><div class="kv-value">{{ appointment.employee.name if appointment.employee else '—' }}</div></div>
-      <div><div class="kv-label">Department</div><div class="kv-value">{{ appointment.department.name if appointment.department else '—' }}</div></div>
-      <div><div class="kv-label">Status</div><div class="kv-value">{{ ui.pill(appointment.status) }}</div></div>
-    </div>
-  </div>
-  <div class="card reveal">
-    <div class="card-body">
-      <form method="post" novalidate>
-        {{ form.hidden_tag() }}
-        <div class="form-grid">
-          {{ ui.field(form.date, attrs={"min": now.strftime('%Y-%m-%d')}) }}
-          {{ ui.field(form.time) }}
-        </div>
-        <div class="form-actions">
-          <a class="btn btn-ghost" href="{{ url_for('appointments.index') }}">Back</a>
-          <button class="btn" type="submit">{{ ui.icon("calendar") }} Move appointment</button>
-        </div>
-      </form>
-    </div>
+<div class="box form">
+  <div class="box-body">
+    <dl class="details">
+      <div><dt>Patient</dt><dd>{{ appointment.patient.name if appointment.patient else '-' }}</dd></div>
+      <div><dt>Doctor</dt><dd>{{ appointment.employee.name if appointment.employee else '-' }}</dd></div>
+      <div><dt>Department</dt><dd>{{ appointment.department.name if appointment.department else '-' }}</dd></div>
+      <div><dt>Current time</dt><dd>{{ appointment.date|d }} {{ appointment.time|hm }}</dd></div>
+      <div><dt>Status</dt><dd>{{ ui.badge(appointment.status) }}</dd></div>
+    </dl>
+    <hr>
+    <form method="post" novalidate>
+      {{ form.hidden_tag() }}
+      <div class="form-row">
+        {{ ui.field(form.date, attrs={"min": now.strftime('%Y-%m-%d')}) }}
+        {{ ui.field(form.time) }}
+      </div>
+      <div class="form-actions">
+        <button class="btn primary" type="submit">Save new time</button>
+        <a class="btn" href="{{ url_for('appointments.index') }}">Back</a>
+      </div>
+    </form>
   </div>
 </div>
 {% endblock %}

@@ -1,9 +1,10 @@
-"""Module 4 — Staff directory (ISA subtypes) and shift roster."""
+"""Staff list, staff pages and the weekly shift roster."""
 from collections import Counter, defaultdict
 from datetime import date, datetime, timedelta
 
 from flask import flash, g, redirect, render_template, request, url_for
 from flask_wtf import FlaskForm
+from sqlalchemy.orm import joinedload, selectinload
 from wtforms import DateField, SelectField, TimeField
 from wtforms.validators import DataRequired
 
@@ -51,7 +52,13 @@ def index():
     subtype = request.args.get("type", "")
     department_id = request.args.get("department", type=int)
     term = request.args.get("q", "").strip()
-    query = Employee.query
+    query = Employee.query.options(
+        joinedload(Employee.department),
+        selectinload(Employee.doctor_profile),
+        selectinload(Employee.surgeon_profile),
+        selectinload(Employee.nurse_profile),
+        selectinload(Employee.adminstaff_profile),
+    )
     if subtype in SUBTYPES:
         model = SUBTYPES[subtype][1]
         query = query.join(model, model.employeeID == Employee.id)
@@ -155,7 +162,10 @@ def shifts():
     for shift in week_shifts:
         roster[shift.shiftDate].append(shift)
     staff_by_shift = defaultdict(list)
-    for assignment in EmployeeShift.query.filter(EmployeeShift.shiftID.in_([s.id for s in week_shifts] or [-1])):
+    week_assignments = EmployeeShift.query.options(joinedload(EmployeeShift.employee)).filter(
+        EmployeeShift.shiftID.in_([s.id for s in week_shifts] or [-1])
+    )
+    for assignment in week_assignments:
         staff_by_shift[assignment.shiftID].append(assignment)
 
     shift_form = ShiftForm(prefix="shift")
@@ -163,7 +173,7 @@ def shifts():
     assign_form = AssignForm(prefix="assign")
     assign_form.employeeID.choices = employee_choices()
     assign_form.shiftID.choices = [
-        (s.id, f"{s.shiftDate:%a %d %b} · {s.shiftType} {s.startTime:%H:%M}-{s.endTime:%H:%M}")
+        (s.id, f"{s.shiftDate:%a %d %b}, {s.shiftType} {s.startTime:%H:%M}-{s.endTime:%H:%M}")
         for s in week_shifts if s.startTime and s.endTime and s.shiftDate
     ]
     type_counts = Counter(s.shiftType for s in week_shifts)

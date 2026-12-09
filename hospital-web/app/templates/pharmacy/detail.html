@@ -3,93 +3,90 @@
 {% block title %}Prescription #{{ prescription.id }}{% endblock %}
 
 {% block content %}
-{% call ui.page_header("Prescription #" ~ prescription.id, (prescription.patient.name|e) if prescription.patient else "Prescription", "Issued " ~ (prescription.date|d) ~ " by " ~ ((prescription.employee.name|e) if prescription.employee else "—") ~ " · " ~ (("admission #" ~ prescription.admissionID) if prescription.admissionID else ("appointment #" ~ prescription.appointmentID))) %}
-  {% if prescription.patient and current_user.can('patients') %}<a class="btn btn-ghost" href="{{ url_for('patients.detail', national_id=prescription.patientID, _anchor='meds') }}">{{ ui.icon("user") }} Patient</a>{% endif %}
-  {% if prescription.status == 'Pending' %}{{ ui.action(url_for('pharmacy.cancel', prescription_id=prescription.id), "Cancel", "x", "btn btn-ghost", confirm="Cancel prescription #" ~ prescription.id ~ "?", confirm_label="Cancel prescription", danger=True) }}{% endif %}
-  {{ ui.pill(prescription.status) }}
+{% call ui.header("Prescription #" ~ prescription.id, (prescription.patient.name if prescription.patient else "Unknown patient") ~ ", " ~ (prescription.date|d) ~ ", " ~ (prescription.employee.name if prescription.employee else "no doctor")) %}
+  {% if prescription.patient and current_user.can('patients') %}<a class="btn" href="{{ url_for('patients.detail', national_id=prescription.patientID, _anchor='meds') }}">Patient record</a>{% endif %}
+  {% if prescription.status == 'Pending' %}{{ ui.action(url_for('pharmacy.cancel', prescription_id=prescription.id), "Cancel prescription", "btn danger", confirm="Cancel prescription #" ~ prescription.id ~ "?") }}{% endif %}
 {% endcall %}
 
 {% if allergies %}
-<div class="banner t-critical mb-3 reveal">{{ ui.icon("alert") }}<div><b>Known allergies:</b> {% for a in allergies %}{{ a.drug.name if a.drug else a.substanceName }} ({{ a.severity }}){{ ', ' if not loop.last }}{% endfor %}</div></div>
+<div class="callout bad">Allergies: {% for a in allergies %}{{ a.drug.name if a.drug else a.substanceName }} ({{ a.severity|lower }}){{ ', ' if not loop.last }}{% endfor %}</div>
 {% endif %}
 
-<div class="grid grid-main">
-  <div class="stack">
-    <div class="card card-flush reveal">
-      <div class="card-head"><div><h3 class="card-title">{{ ui.icon("pill") }} Items</h3><p class="card-sub">prescriptionitem rows</p></div></div>
-      <div class="card-body mt-1">
-        {% if prescription.items %}
-        <div class="table-wrap"><table class="table">
-          <thead><tr><th>Drug</th><th>Dose</th><th>Duration</th><th class="text-right">Qty</th><th>Safety</th><th></th></tr></thead>
-          <tbody>
-            {% for item in prescription.items %}
-            <tr>
-              <td><div class="cell-main">{{ item.drug.name if item.drug else '?' }}</div><div class="cell-sub">{{ item.drug.type if item.drug else '' }}</div></td>
-              <td class="mono">{{ item.dose or '—' }}</td>
-              <td>{{ item.duration or '—' }}</td>
-              <td class="mono text-right">{{ item.quantity }}</td>
-              <td>{% for alert in item.safety_alerts %}{{ ui.pill(alert.severity, alert.alertType ~ ' · ' ~ alert.severity) }} {% else %}<span class="faint small">clear</span>{% endfor %}</td>
-              <td class="actions">{% if prescription.status == 'Pending' %}{{ ui.action(url_for('pharmacy.remove_item', item_id=item.id), "", "trash", "btn btn-ghost btn-xs", confirm="Remove " ~ (item.drug.name if item.drug else 'this item') ~ " from the prescription?", confirm_label="Remove", danger=True) }}{% endif %}</td>
-            </tr>
-            {% endfor %}
-          </tbody>
-        </table></div>
-        <div class="table-footer"><span>{{ prescription.items|length }} item(s) · {{ prescription.items|map(attribute='quantity')|select|sum }} unit(s)</span></div>
-        {% else %}{{ ui.empty("No drugs yet", "Add the first item on the right.", "pill") }}{% endif %}
-      </div>
+<div class="cols-wide">
+  <div>
+    <div class="box">
+      <div class="box-head"><h2>Drugs</h2>{{ ui.badge(prescription.status) }}</div>
+      {% if prescription.items %}
+      <div class="table-wrap"><table class="table">
+        <thead><tr><th>Drug</th><th>Dose</th><th>Duration</th><th class="num">Qty</th><th>Warnings</th><th></th></tr></thead>
+        <tbody>
+          {% for item in prescription.items %}
+          <tr>
+            <td>{{ item.drug.name if item.drug else '?' }}<div class="sub">{{ item.drug.type if item.drug and item.drug.type else '' }}</div></td>
+            <td>{{ item.dose or '-' }}</td>
+            <td>{{ item.duration or '-' }}</td>
+            <td class="num">{{ item.quantity }}</td>
+            <td>{% for alert in item.safety_alerts %}{{ ui.badge(alert.severity, alert.alertType ~ ", " ~ alert.severity|lower) }} {% else %}<span class="faint">-</span>{% endfor %}</td>
+            <td class="actions">{% if prescription.status == 'Pending' %}{{ ui.action(url_for('pharmacy.remove_item', item_id=item.id), "Remove", confirm="Remove " ~ (item.drug.name if item.drug else 'this drug') ~ "?") }}{% endif %}</td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table></div>
+      <div class="box-foot"><span>{{ prescription.items|length }} drugs, {{ prescription.items|map(attribute='quantity')|select|sum }} units</span><span>{{ ('Admission #' ~ prescription.admissionID) if prescription.admissionID else ('Appointment #' ~ prescription.appointmentID) }}</span></div>
+      {% else %}{{ ui.empty("No drugs added yet.") }}{% endif %}
     </div>
 
     {% if safety_alerts %}
-    <div class="card reveal">
-      <div class="card-head"><div><h3 class="card-title">{{ ui.icon("shield") }} Safety alerts on this prescription</h3><p class="card-sub">logged by trg_prescriptionitem_safety_check</p></div>
-        {% if current_user.can('safety') %}<a class="card-link" href="{{ url_for('safety.index') }}">Triage queue {{ ui.icon("arrow-right", "i-sm") }}</a>{% endif %}</div>
-      <div class="card-body">
-        <ul class="feed">
-          {% for a in safety_alerts %}
-          <li class="feed-item"><span class="feed-icon t-{{ a.severity|tone }}">{{ ui.icon("shield") }}</span>
-            <div class="feed-body"><div class="feed-title">{{ a.alertType }} · {{ a.item.drug.name if a.item and a.item.drug else '' }}{% if a.related_drug and a.alertType == 'DrugInteraction' %} ↔ {{ a.related_drug.name }}{% endif %}</div><div class="feed-meta">{{ a.message }} · {{ a.createdAt|dt }}</div></div>
-            {% if a.acknowledgedAt %}{{ ui.pill('Resolved', 'Acknowledged') }}{% else %}{{ ui.pill(a.severity) }}{% endif %}</li>
-          {% endfor %}
-        </ul>
-      </div>
+    <div class="box">
+      <div class="box-head"><h2>Safety alerts</h2>{% if current_user.can('safety') %}<a href="{{ url_for('safety.index') }}">All safety alerts</a>{% endif %}</div>
+      <ul class="list box-body">
+        {% for a in safety_alerts %}
+        <li>
+          <div class="grow">
+            {{ 'Allergy' if a.alertType == 'Allergy' else 'Interaction' }}: {{ a.item.drug.name if a.item and a.item.drug else '' }}{% if a.related_drug and a.alertType == 'DrugInteraction' %} with {{ a.related_drug.name }}{% endif %}
+            <div class="small faint">{{ a.message }} ({{ a.createdAt|dt }})</div>
+          </div>
+          {% if a.acknowledgedAt %}<span class="small muted">acknowledged</span>{% else %}{{ ui.badge(a.severity) }}{% endif %}
+        </li>
+        {% endfor %}
+      </ul>
     </div>
     {% endif %}
   </div>
 
-  <div class="stack">
+  <div>
     {% if prescription.status == 'Pending' %}
-    <div class="card reveal">
-      <div class="card-head"><div><h3 class="card-title">{{ ui.icon("plus") }} Add drug</h3><p class="card-sub">sp_AddPrescriptionItem — severe interactions are rejected</p></div></div>
-      <div class="card-body">
+    <div class="box">
+      <div class="box-head"><h2>Add drug</h2></div>
+      <div class="box-body">
         <form method="post" action="{{ url_for('pharmacy.add_item', prescription_id=prescription.id) }}" novalidate>
           {{ item_form.hidden_tag() }}
           {{ ui.field(item_form.drugID) }}
-          <div class="form-grid">
-            {{ ui.field(item_form.dose, attrs={"placeholder": "500mg"}) }}
+          <div class="form-row">
+            {{ ui.field(item_form.dose, attrs={"placeholder": "500 mg"}) }}
             {{ ui.field(item_form.duration, attrs={"placeholder": "7 days"}) }}
           </div>
-          {{ ui.field(item_form.quantity, attrs={"min": 1, "placeholder": "21"}) }}
-          <button class="btn btn-block btn-soft" type="submit">{{ ui.icon("plus") }} Add to prescription</button>
+          {{ ui.field(item_form.quantity, attrs={"min": 1}) }}
+          <button class="btn" type="submit">Add</button>
         </form>
+        <p class="note" style="margin-top:10px">Each drug is checked against the patient's allergies and the other drugs on this prescription.</p>
       </div>
     </div>
 
     {% if current_user.role in ['Pharmacist', 'Manager'] %}
-    <div class="card glow reveal">
-      <div class="card-head"><div><h3 class="card-title">{{ ui.icon("box") }} Dispense</h3><p class="card-sub">sp_DispenseMedication — inventory drops via trigger</p></div></div>
-      <div class="card-body">
-        <form method="post" action="{{ url_for('pharmacy.dispense', prescription_id=prescription.id) }}" data-confirm="Dispense all {{ prescription.items|length }} item(s) and deduct them from storage?" data-confirm-label="Dispense">
+    <div class="box">
+      <div class="box-head"><h2>Dispense</h2></div>
+      <div class="box-body">
+        <form method="post" action="{{ url_for('pharmacy.dispense', prescription_id=prescription.id) }}" data-confirm="Dispense {{ prescription.items|length }} drugs and take them out of stock?">
           {{ dispense_form.hidden_tag() }}
           {{ ui.field(dispense_form.storageID) }}
-          <button class="btn btn-block" type="submit" {{ 'disabled' if not prescription.items }}>{{ ui.icon("check") }} Dispense prescription</button>
+          <button class="btn primary" type="submit" {{ 'disabled' if not prescription.items }}>Dispense</button>
         </form>
       </div>
     </div>
     {% endif %}
     {% else %}
-    <div class="card card-pad reveal">
-      <div class="banner t-{{ prescription.status|tone }}">{{ ui.icon("info") }}<div>This prescription is <b>{{ prescription.status }}</b> and can no longer be changed.</div></div>
-    </div>
+    <div class="callout">This prescription is {{ prescription.status|lower }} and can't be changed anymore.</div>
     {% endif %}
   </div>
 </div>

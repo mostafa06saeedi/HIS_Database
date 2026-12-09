@@ -1,5 +1,5 @@
 """
-Module 8 — Financial
+Module 8 - Financial
 Mirrors: paymentmethod, invoice, invoiceitem, payment
 
 `payment` is a real payment/prepayment ledger, separate from `invoice`

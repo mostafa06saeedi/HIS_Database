@@ -3,70 +3,71 @@
 {% block title %}{{ employee.name }}{% endblock %}
 
 {% block content %}
-<div class="card glow mb-3 reveal">
-  <div class="profile-hero">
-    {{ ui.avatar(employee.name, "xl") }}
-    <div class="who">
-      <div class="row wrap" style="gap:10px">
-        <h1>{{ employee.name }}</h1>
-        {{ ui.pill({"Doctor": "info", "Surgeon": "warn", "Nurse": "good", "Admin Staff": "violet"}.get(employee.subtype_label, "muted"), employee.subtype_label) }}
-      </div>
-      <div class="profile-meta">
-        {% if employee.profile_detail %}<span>{{ ui.icon("stethoscope", "i-sm") }} {{ employee.profile_detail }}</span>{% endif %}
-        <span>{{ ui.icon("building", "i-sm") }} {{ employee.department.name if employee.department else '—' }}</span>
-        <span>{{ ui.icon("file", "i-sm") }} {{ employee.contractType or '—' }}</span>
-        {% if employee.phone %}<span>{{ ui.icon("phone", "i-sm") }} {{ employee.phone }}</span>{% endif %}
-        {% if employee.doctor_profile and employee.doctor_profile.medicalLicenseNo %}<span>{{ ui.icon("id", "i-sm") }} licence <code>{{ employee.doctor_profile.medicalLicenseNo }}</code></span>{% endif %}
-        {% if employee.medicalsystemID %}<span>{{ ui.icon("id", "i-sm") }} <code>{{ employee.medicalsystemID }}</code></span>{% endif %}
-      </div>
-    </div>
-    <a class="btn btn-ghost" href="{{ url_for('staff.index') }}">{{ ui.icon("chevron-left") }} Directory</a>
+{% call ui.header(employee.name, employee.subtype_label ~ (", " ~ employee.profile_detail if employee.profile_detail else "") ~ (", " ~ employee.department.name if employee.department else "")) %}
+  <a class="btn" href="{{ url_for('staff.index') }}">All staff</a>
+{% endcall %}
+
+<div class="box">
+  <div class="box-body">
+    <dl class="details">
+      <div><dt>Department</dt><dd>{{ employee.department.name if employee.department else '-' }}</dd></div>
+      <div><dt>Contract</dt><dd>{{ employee.contractType or '-' }}</dd></div>
+      <div><dt>Phone</dt><dd>{{ employee.phone or '-' }}</dd></div>
+      <div><dt>Staff ID</dt><dd class="mono">{{ employee.medicalsystemID or employee.id }}</dd></div>
+      {% if employee.doctor_profile and employee.doctor_profile.medicalLicenseNo %}<div><dt>License no.</dt><dd class="mono">{{ employee.doctor_profile.medicalLicenseNo }}</dd></div>{% endif %}
+      <div><dt>Appointments</dt><dd>{{ stats.appointments }} ({{ stats.completed }} completed)</dd></div>
+      <div><dt>Admissions</dt><dd>{{ stats.admissions }}</dd></div>
+      <div><dt>Shifts</dt><dd>{{ stats.shifts }}</dd></div>
+    </dl>
   </div>
 </div>
 
-<div class="grid grid-4 mb-3">
-  {{ ui.kpi("Appointments", stats.appointments, "calendar", "cyan", stats.completed ~ " completed", count=stats.appointments) }}
-  {{ ui.kpi("Inpatients now", inpatients|length, "bed", "critical" if inpatients else "muted", "as responsible physician", count=inpatients|length) }}
-  {{ ui.kpi("Admissions", stats.admissions, "user-check", "violet", "all time", count=stats.admissions) }}
-  {{ ui.kpi("Shifts", stats.shifts, "clock", "warn", "assigned in employeeshift", count=stats.shifts) }}
-</div>
+<div class="cols-3">
+  <div class="box">
+    <div class="box-head"><h2>Upcoming appointments</h2></div>
+    {% if upcoming %}
+    <ul class="list box-body">
+      {% for a in upcoming %}
+      <li><span class="when">{{ a.date|d('%d %b') }} {{ a.time|hm }}</span><div class="grow">{{ a.patient.name if a.patient else '-' }}<div class="small faint">{{ a.appointment_type|status_label }}</div></div>{{ ui.badge(a.status) }}</li>
+      {% endfor %}
+    </ul>
+    {% else %}{{ ui.empty("Nothing booked.") }}{% endif %}
+  </div>
 
-<div class="grid grid-3">
-  <div class="card reveal">
-    <div class="card-head"><h3 class="card-title">{{ ui.icon("calendar") }} Upcoming appointments</h3></div>
-    <div class="card-body">
-      {% if upcoming %}
-      <ul class="list">{% for a in upcoming %}<li class="list-item"><span class="mono small" style="width:86px">{{ a.date|d('%d %b') }} {{ a.time|hm }}</span><div class="grow"><div class="t truncate">{{ a.patient.name if a.patient else '—' }}</div><div class="m">{{ a.appointment_type|status_label }}</div></div>{{ ui.pill(a.status) }}</li>{% endfor %}</ul>
-      {% else %}{{ ui.empty("Nothing booked", "", "calendar") }}{% endif %}
-    </div>
+  <div class="box">
+    <div class="box-head"><h2>Inpatients ({{ inpatients|length }})</h2></div>
+    {% if inpatients %}
+    <ul class="list box-body">
+      {% for a in inpatients %}
+      <li><div class="grow"><a href="{{ url_for('admissions.detail', admission_id=a.id) }}">{{ a.patient.name if a.patient else '-' }}</a><div class="small faint">Bed {{ a.bedID }}, day {{ a.length_of_stay_days }}</div></div></li>
+      {% endfor %}
+    </ul>
+    {% else %}{{ ui.empty("No patients in hospital under this doctor.") }}{% endif %}
   </div>
-  <div class="card reveal">
-    <div class="card-head"><h3 class="card-title">{{ ui.icon("bed") }} Current inpatients</h3></div>
-    <div class="card-body">
-      {% if inpatients %}
-      <ul class="list">{% for a in inpatients %}<a class="list-item" href="{{ url_for('admissions.detail', admission_id=a.id) }}">{{ ui.avatar(a.patient.name if a.patient else '?', 'sm') }}<div class="grow"><div class="t truncate">{{ a.patient.name if a.patient else '—' }}</div><div class="m">bed {{ a.bedID }} · day {{ a.length_of_stay_days }}</div></div></a>{% endfor %}</ul>
-      {% else %}{{ ui.empty("No inpatients", "", "bed") }}{% endif %}
-    </div>
-  </div>
-  <div class="card reveal">
-    <div class="card-head"><h3 class="card-title">{{ ui.icon("clock") }} Recent shifts</h3></div>
-    <div class="card-body">
-      {% if shifts %}
-      <ul class="list">{% for s in shifts %}<li class="list-item"><span class="feed-icon t-{{ {'Morning': 'warn', 'Evening': 'violet', 'Night': 'info'}.get(s.shiftType, 'cyan') }}">{{ ui.icon("clock") }}</span><div class="grow"><div class="t">{{ s.shiftDate|d('%a %d %b') }}</div><div class="m">{{ s.shiftType }} · {{ s.startTime|hm }}–{{ s.endTime|hm }}</div></div></li>{% endfor %}</ul>
-      {% else %}{{ ui.empty("No shifts", "", "clock") }}{% endif %}
-    </div>
+
+  <div class="box">
+    <div class="box-head"><h2>Recent shifts</h2></div>
+    {% if shifts %}
+    <ul class="list box-body">
+      {% for s in shifts %}
+      <li><span class="when">{{ s.shiftDate|d('%a %d %b') }}</span><div class="grow">{{ s.shiftType }}</div><span class="small muted">{{ s.startTime|hm }}-{{ s.endTime|hm }}</span></li>
+      {% endfor %}
+    </ul>
+    {% else %}{{ ui.empty("No shifts.") }}{% endif %}
   </div>
 </div>
 
 {% if surgeries %}
-<div class="card card-flush mt-3 reveal">
-  <div class="card-head"><h3 class="card-title">{{ ui.icon("scalpel") }} Surgeries</h3></div>
-  <div class="card-body mt-1">
-    <div class="table-wrap"><table class="table table-compact">
-      <thead><tr><th>Scheduled</th><th>Procedure</th><th>Patient</th><th>OR</th><th>Duration</th><th>Status</th></tr></thead>
-      <tbody>{% for s in surgeries %}<tr><td class="mono">{{ s.scheduledStart|dt }}</td><td class="cell-main">{{ s.procedureName or '—' }}</td><td>{{ s.patient.name if s.patient else '—' }}</td><td class="mono">{{ s.operating_room.roomNumber if s.operating_room else '—' }}</td><td class="mono">{{ s.duration_minutes ~ ' min' if s.duration_minutes else '—' }}</td><td>{{ ui.pill(s.status) }}</td></tr>{% endfor %}</tbody>
-    </table></div>
-  </div>
+<div class="box">
+  <div class="box-head"><h2>Surgeries</h2></div>
+  <div class="table-wrap"><table class="table">
+    <thead><tr><th>Scheduled</th><th>Procedure</th><th>Patient</th><th>Room</th><th class="num">Minutes</th><th>Status</th></tr></thead>
+    <tbody>
+      {% for s in surgeries %}
+      <tr><td class="nowrap">{{ s.scheduledStart|dt }}</td><td>{{ s.procedureName or '-' }}</td><td>{{ s.patient.name if s.patient else '-' }}</td><td>{{ s.operating_room.roomNumber if s.operating_room else '-' }}</td><td class="num">{{ s.duration_minutes or '-' }}</td><td>{{ ui.badge(s.status) }}</td></tr>
+      {% endfor %}
+    </tbody>
+  </table></div>
 </div>
 {% endif %}
 {% endblock %}

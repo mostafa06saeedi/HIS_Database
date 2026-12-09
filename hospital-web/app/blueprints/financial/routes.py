@@ -1,6 +1,7 @@
-"""Module 8 — Billing: invoices, line items, payments."""
+"""Billing: invoices, invoice items and payments."""
 from flask import flash, redirect, render_template, request, url_for
 from flask_wtf import FlaskForm
+from sqlalchemy.orm import joinedload
 from wtforms import FloatField, SelectField, StringField
 from wtforms.validators import DataRequired, Length, NumberRange, Optional
 
@@ -21,7 +22,7 @@ from app.services import ops
 
 class InvoiceForm(FlaskForm):
     patientID = SelectField("Patient", validators=[DataRequired()])
-    encounter = SelectField("Bill for", validators=[DataRequired()], validate_choice=False)
+    encounter = SelectField("Visit", validators=[DataRequired()], validate_choice=False)
     paymentmethodID = SelectField("Preferred payment method", coerce=int, validators=[Optional()])
 
 
@@ -45,7 +46,7 @@ class PaymentForm(FlaskForm):
 def index():
     status = request.args.get("status", "")
     term = request.args.get("q", "").strip()
-    query = Invoice.query
+    query = Invoice.query.options(joinedload(Invoice.patient), joinedload(Invoice.insurance))
     if status:
         query = query.filter(Invoice.status == status)
     if term:
@@ -58,7 +59,12 @@ def index():
     billed = db.session.query(db.func.coalesce(db.func.sum(Invoice.total_amount), 0)).scalar() or 0
     insured = db.session.query(db.func.coalesce(db.func.sum(Invoice.insuranceAmount), 0)).scalar() or 0
     collected = db.session.query(db.func.coalesce(db.func.sum(Payment.amount), 0)).scalar() or 0
-    outstanding = sum(inv.remaining_balance or 0 for inv in Invoice.query.filter(Invoice.status != "Paid"))
+    outstanding = sum(
+        max((patient_amount or 0) - (paid or 0), 0)
+        for patient_amount, paid in db.session.query(Invoice.patientAmount, Invoice.paidAmount).filter(
+            Invoice.status != "Paid"
+        )
+    )
     counts = dict(db.session.query(Invoice.status, db.func.count(Invoice.id)).group_by(Invoice.status).all())
     return render_template(
         "financial/index.html",
@@ -74,10 +80,10 @@ def index():
 @bp.route("/new", methods=["GET", "POST"])
 def create():
     form = InvoiceForm()
-    form.patientID.choices = patient_choices(blank="— select patient —")
-    form.paymentmethodID.choices = payment_method_choices(blank="—")
+    form.patientID.choices = patient_choices(blank="Select a patient")
+    form.paymentmethodID.choices = payment_method_choices(blank="-")
     patient_id = request.values.get("patientID") or request.args.get("patient")
-    form.encounter.choices = encounter_choices(patient_id) if patient_id else [("", "— pick a patient first —")]
+    form.encounter.choices = encounter_choices(patient_id) if patient_id else [("", "Select a patient first")]
     if request.method == "GET" and patient_id:
         form.patientID.data = patient_id
     if request.method == "POST" and request.form.get("refresh"):
@@ -91,7 +97,7 @@ def create():
         except ops.OperationError as exc:
             flash(str(exc), "error")
         else:
-            flash(f"Invoice #{invoice.id} opened — add line items.", "success")
+            flash(f"Invoice #{invoice.id} created. Add the line items below.", "success")
             return redirect(url_for("financial.detail", invoice_id=invoice.id))
     return render_template("financial/form.html", form=form)
 
@@ -101,7 +107,7 @@ def detail(invoice_id):
     invoice = db.get_or_404(Invoice, invoice_id)
     item_form = ItemForm(prefix="item")
     payment_form = PaymentForm(prefix="pay")
-    payment_form.paymentmethodID.choices = payment_method_choices(blank="—")
+    payment_form.paymentmethodID.choices = payment_method_choices(blank="-")
     if invoice.remaining_balance:
         payment_form.amount.data = round(invoice.remaining_balance, 2)
     return render_template(
@@ -117,7 +123,7 @@ def print_view(invoice_id):
 
 @bp.route("/<int:invoice_id>/items", methods=["POST"])
 def add_item(invoice_id):
-    """sp_AddInvoiceItem — totals recalculated by trg_invoiceitem_recalculate_total."""
+    """sp_AddInvoiceItem - totals recalculated by trg_invoiceitem_recalculate_total."""
     invoice = db.get_or_404(Invoice, invoice_id)
     form = ItemForm(prefix="item")
     if form.validate_on_submit():
@@ -126,7 +132,7 @@ def add_item(invoice_id):
         except ops.OperationError as exc:
             flash(str(exc), "error")
         else:
-            flash("Line item added — totals recalculated.", "success")
+            flash("Item added.", "success")
     else:
         flash_form_errors(form)
     return redirect(url_for("financial.detail", invoice_id=invoice_id))
@@ -137,16 +143,16 @@ def remove_item(item_id):
     line = db.get_or_404(InvoiceItem, item_id)
     invoice_id = line.invoiceID
     ops.remove_invoice_item(line)
-    flash("Line item removed — totals recalculated.", "success")
+    flash("Item removed.", "success")
     return redirect(url_for("financial.detail", invoice_id=invoice_id))
 
 
 @bp.route("/<int:invoice_id>/payments", methods=["POST"])
 def record_payment(invoice_id):
-    """sp_RecordPayment — paidAmount/status updated by trg_payment_update_invoice."""
+    """sp_RecordPayment - paidAmount/status updated by trg_payment_update_invoice."""
     invoice = db.get_or_404(Invoice, invoice_id)
     form = PaymentForm(prefix="pay")
-    form.paymentmethodID.choices = payment_method_choices(blank="—")
+    form.paymentmethodID.choices = payment_method_choices(blank="-")
     if form.validate_on_submit():
         try:
             ops.record_payment(invoice, form.amount.data, form.paymentmethodID.data or None, form.type.data)

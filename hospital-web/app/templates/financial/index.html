@@ -3,54 +3,50 @@
 {% block title %}Billing{% endblock %}
 
 {% block content %}
-{% call ui.page_header("Module 8 · Financial", "Billing &amp; <span class='grad'>payments</span>", "Invoices per appointment or admission. Totals and the insurance/patient split are recalculated by trg_invoiceitem_recalculate_total; payments update paidAmount and status via trg_payment_update_invoice.") %}
-  <a class="btn" href="{{ url_for('financial.create') }}">{{ ui.icon("plus") }} New invoice</a>
+{% call ui.header("Billing") %}
+  <a class="btn primary" href="{{ url_for('financial.create') }}">New invoice</a>
 {% endcall %}
 
-<div class="grid grid-4 mb-3">
-  {{ ui.kpi("Total billed", totals.billed|money, "receipt", "cyan", counts.values()|sum ~ " invoices", count=totals.billed|round|int) }}
-  {{ ui.kpi("Covered by insurance", totals.insured|money, "shield", "violet", ((100 * totals.insured / totals.billed)|round|int if totals.billed else 0) ~ "% of billing", count=totals.insured|round|int) }}
-  {{ ui.kpi("Collected", totals.collected|money, "wallet", "good", "payments received", count=totals.collected|round|int) }}
-  {{ ui.kpi("Outstanding", totals.outstanding|money, "alert", "critical" if totals.outstanding else "good", "patient balances still due", url_for('financial.index', status='Unpaid'), count=totals.outstanding|round|int) }}
+<div class="stats">
+  {{ ui.stat("Billed", totals.billed|money, counts.values()|sum ~ " invoices") }}
+  {{ ui.stat("Covered by insurance", totals.insured|money, ((100 * totals.insured / totals.billed)|round|int if totals.billed else 0) ~ "% of the total") }}
+  {{ ui.stat("Collected", totals.collected|money) }}
+  {{ ui.stat("Still owed by patients", totals.outstanding|money, None, url_for('financial.index', status='Unpaid'), "bad" if totals.outstanding else None) }}
 </div>
 
-<form class="toolbar reveal" method="get">
-  <div class="chips">
-    {{ ui.chip(url_for('financial.index', q=term), "All", not status) }}
-    {% for s in ['Unpaid', 'PartiallyPaid', 'Paid'] %}{{ ui.chip(url_for('financial.index', status=s, q=term), s|status_label, status == s, counts.get(s, 0)) }}{% endfor %}
+<form class="filters" method="get">
+  <div class="seg">
+    {{ ui.seg(url_for('financial.index', q=term), "All", not status) }}
+    {% for s in ['Unpaid', 'PartiallyPaid', 'Paid'] %}{{ ui.seg(url_for('financial.index', status=s, q=term), (s|status_label) ~ " (" ~ counts.get(s, 0) ~ ")", status == s) }}{% endfor %}
   </div>
   <input type="hidden" name="status" value="{{ status }}">
-  <div class="search-box">{{ ui.icon("search", "i-sm") }}<input type="search" name="q" value="{{ term }}" placeholder="Patient name or ID…"></div>
-  <span class="grow"></span>
-  {{ ui.table_tools("invoice-table", "invoices") }}
+  <input type="search" name="q" value="{{ term }}" placeholder="Patient name or ID">
+  <span class="spacer"></span>
+  {{ ui.tools("invoice-table", "invoices") }}
 </form>
 
-<div class="card card-flush reveal">
-  <div class="card-body">
-    {% if invoices %}
-    <div class="table-wrap">
-      <table class="table" id="invoice-table" data-enhance>
-        <thead><tr><th data-sort>#</th><th data-sort>Date</th><th data-sort>Patient</th><th data-sort>Insurance</th><th data-sort class="text-right">Total</th><th data-sort class="text-right">Patient share</th><th>Paid</th><th data-sort>Status</th></tr></thead>
-        <tbody>
-          {% for inv in invoices %}
-          <tr data-href="{{ url_for('financial.detail', invoice_id=inv.id) }}">
-            <td class="mono">#{{ inv.id }}</td>
-            <td class="mono" data-value="{{ inv.date }}">{{ inv.date|d }}</td>
-            <td>{{ ui.person(inv.patient.name if inv.patient else '—', ('Admission #' ~ inv.admissionID) if inv.admissionID else ('Appointment #' ~ inv.appointmentID)) }}</td>
-            <td>{{ inv.insurance.name if inv.insurance else '—' }}</td>
-            <td class="mono text-right" data-value="{{ inv.total_amount or 0 }}">{{ inv.total_amount|money(2) }}</td>
-            <td class="mono text-right" data-value="{{ inv.patientAmount or 0 }}">{{ inv.patientAmount|money(2) }}</td>
-            <td style="min-width:140px"><div class="progress {{ 'good' if inv.status == 'Paid' else ('warn' if inv.status == 'PartiallyPaid' else 'critical') }}"><span style="width: {{ inv.paid_percent }}%"></span></div><div class="cell-sub">{{ inv.paidAmount|money(2) }} · {{ inv.paid_percent }}%</div></td>
-            <td>{{ ui.pill(inv.status) }}</td>
-          </tr>
-          {% endfor %}
-        </tbody>
-      </table>
-    </div>
-    {{ ui.pager(pagination, 'financial.index') }}
-    {% else %}
-      {{ ui.empty("No invoices", "Change the filters or open a new invoice.", "receipt") }}
-    {% endif %}
+<div class="box">
+  {% if invoices %}
+  <div class="table-wrap">
+    <table class="table" id="invoice-table" data-sortable>
+      <thead><tr><th data-sort class="num">#</th><th data-sort>Date</th><th data-sort>Patient</th><th data-sort>Insurance</th><th data-sort class="num">Total</th><th data-sort class="num">Patient pays</th><th data-sort class="num">Paid</th><th data-sort>Status</th></tr></thead>
+      <tbody>
+        {% for inv in invoices %}
+        <tr data-href="{{ url_for('financial.detail', invoice_id=inv.id) }}">
+          <td class="num"><a href="{{ url_for('financial.detail', invoice_id=inv.id) }}">{{ inv.id }}</a></td>
+          <td class="nowrap" data-value="{{ inv.date }}">{{ inv.date|d }}</td>
+          <td>{{ inv.patient.name if inv.patient else '-' }}<div class="sub">{{ ('Admission #' ~ inv.admissionID) if inv.admissionID else ('Appointment #' ~ inv.appointmentID) }}</div></td>
+          <td>{{ inv.insurance.name if inv.insurance else '-' }}</td>
+          <td class="num" data-value="{{ inv.total_amount or 0 }}">{{ inv.total_amount|money(2) }}</td>
+          <td class="num" data-value="{{ inv.patientAmount or 0 }}">{{ inv.patientAmount|money(2) }}</td>
+          <td class="num" data-value="{{ inv.paidAmount or 0 }}">{{ inv.paidAmount|money(2) }}</td>
+          <td>{{ ui.badge(inv.status) }}</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
   </div>
+  {{ ui.pager(pagination, 'financial.index') }}
+  {% else %}{{ ui.empty("No invoices match these filters.") }}{% endif %}
 </div>
 {% endblock %}

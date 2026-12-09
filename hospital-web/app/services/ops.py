@@ -5,10 +5,10 @@ Each function mirrors a stored procedure from procedures.sql /
 phase2_procedures.sql / security_login_system.sql and keeps both database
 backends honest:
 
-* SQL Server — the T-SQL triggers enforce the rules (bed status, lab/IoT
+* SQL Server - the T-SQL triggers enforce the rules (bed status, lab/IoT
   alert generation, inventory and invoice totals). The app writes the base
   rows and surfaces any RAISERROR message as a friendly error.
-* SQLite demo — `mirror_triggers()` is True and the same side-effects are
+* SQLite demo - `mirror_triggers()` is True and the same side-effects are
   reproduced here in Python so the offline demo behaves like the real thing.
 """
 import hashlib
@@ -54,7 +54,6 @@ from app.models import (
     Shift,
     Storage,
     StorageTransaction,
-    SurgeryRecord,
     UserAccount,
 )
 from app.services.backend import db_error_message, mirror_triggers
@@ -108,7 +107,7 @@ def admit_patient(patient_id, bed_id, employee_id=None, entrydate=None,
         entrydate=entrydate or date.today(),
         reason=reason or None,
     )
-    with guarded("The database rejected this admission — the bed may no longer be free."):
+    with guarded("The database rejected this admission. The bed may no longer be free."):
         db.session.add(admission)
         if mirror_triggers():  # trg_admission_bed_occupy
             bed.status = "Occupied"
@@ -152,7 +151,7 @@ def transfer_patient(admission, to_bed_id, reason=None):
         fromBedID=old_bed.id if old_bed else None,
         toBedID=new_bed.id,
     )
-    with guarded("The database rejected this transfer — the destination bed may no longer be free."):
+    with guarded("The database rejected this transfer. The new bed may no longer be free."):
         db.session.add(record)
         if mirror_triggers():  # trg_patienttransfer_bed_update
             if old_bed:
@@ -361,7 +360,7 @@ def resolve_lab_alert(alert):
 # ---------------------------------------------------------------------------
 
 def interaction_severity(drug_a, drug_b):
-    """fn_CheckDrugInteraction — order-independent pair lookup."""
+    """fn_CheckDrugInteraction - order-independent pair lookup."""
     if not drug_a or not drug_b or drug_a == drug_b:
         return None
     row = DrugInteraction.query.filter(
@@ -810,7 +809,7 @@ def delete_threshold(threshold):
 
 
 # ---------------------------------------------------------------------------
-# Surgery & OR (sp_StartSurgery / sp_CompleteSurgery) — Phase 2 §4
+# Surgery & OR (sp_StartSurgery / sp_CompleteSurgery) - Phase 2 §4
 # ---------------------------------------------------------------------------
 
 def start_surgery(surgery):
@@ -885,7 +884,7 @@ ALL_ROLES = STAFF_ROLES + ("Patient",)
 def hash_password(password, salt):
     """Byte-for-byte the same as the T-SQL used by sp_RegisterEmployeeLogin:
     HASHBYTES('SHA2_256', CONVERT(nvarchar(36), @salt) + @password)
-    — nvarchar is UTF-16LE and SQL Server prints GUIDs in upper case."""
+    - nvarchar is UTF-16LE and SQL Server prints GUIDs in upper case."""
     material = str(salt).upper() + (password or "")
     return hashlib.sha256(material.encode("utf-16-le")).digest()
 
@@ -987,7 +986,7 @@ def toggle_account(account):
 
 
 # ---------------------------------------------------------------------------
-# Reporting snapshot (sp_RefreshDailyDepartmentStats) — Phase 2 §6
+# Reporting snapshot (sp_RefreshDailyDepartmentStats) - Phase 2 §6
 # ---------------------------------------------------------------------------
 
 def refresh_daily_department_stats(stat_date=None, commit=True):

@@ -3,60 +3,49 @@
 {% block title %}Admissions{% endblock %}
 
 {% block content %}
-{% call ui.page_header("Module 2 · Admissions & Hospital Resources", "Admissions &amp; <span class='grad'>beds</span>", "Admit, transfer and discharge — bed status flips automatically through trg_admission_bed_occupy / trg_admission_bed_free / trg_patienttransfer_bed_update.") %}
-  <a class="btn btn-ghost" href="{{ url_for('admissions.beds') }}">{{ ui.icon("grid") }} Bed board</a>
-  <a class="btn" href="{{ url_for('admissions.create') }}">{{ ui.icon("plus") }} Admit patient</a>
+{% call ui.header("Admissions", active_count ~ " patients in hospital, " ~ beds.free ~ " of " ~ beds.total ~ " beds free") %}
+  <a class="btn" href="{{ url_for('admissions.beds') }}">Bed board</a>
+  <a class="btn primary" href="{{ url_for('admissions.create') }}">Admit patient</a>
 {% endcall %}
 
-<div class="grid grid-4 mb-3">
-  {{ ui.kpi("Active admissions", active_count, "user-check", "violet", "currently in a bed", count=active_count) }}
-  {{ ui.kpi("Occupancy", beds.occupancy, "bed", "critical" if beds.occupancy >= 85 else "warn" if beds.occupancy >= 65 else "good", beds.occupied ~ " of " ~ beds.total ~ " beds", url_for('admissions.beds'), count=beds.occupancy, suffix="%") }}
-  {{ ui.kpi("Free beds", beds.free, "check-circle", "good", "ready for admission", url_for('admissions.create'), count=beds.free) }}
-  {{ ui.kpi("Reserved", beds.reserved, "clock", "warn", "held for incoming patients", count=beds.reserved) }}
-</div>
-
-<form class="toolbar reveal" method="get">
-  <div class="chips">
-    {{ ui.chip(url_for('admissions.index', show='active', q=term, department=department_id), "Active", show == 'active') }}
-    {{ ui.chip(url_for('admissions.index', show='discharged', q=term, department=department_id), "Discharged", show == 'discharged') }}
-    {{ ui.chip(url_for('admissions.index', show='all', q=term, department=department_id), "All", show == 'all') }}
+<form class="filters" method="get">
+  <div class="seg">
+    {{ ui.seg(url_for('admissions.index', show='active', q=term, department=department_id), "In hospital", show == 'active') }}
+    {{ ui.seg(url_for('admissions.index', show='discharged', q=term, department=department_id), "Discharged", show == 'discharged') }}
+    {{ ui.seg(url_for('admissions.index', show='all', q=term, department=department_id), "All", show == 'all') }}
   </div>
   <input type="hidden" name="show" value="{{ show }}">
-  <div class="search-box">{{ ui.icon("search", "i-sm") }}<input type="search" name="q" value="{{ term }}" placeholder="Patient name or ID…"></div>
-  <select name="department" class="select-inline" onchange="this.form.submit()">
+  <input type="search" name="q" value="{{ term }}" placeholder="Patient name or ID">
+  <select name="department" onchange="this.form.submit()">
     <option value="">All departments</option>
     {% for d in departments %}<option value="{{ d.id }}" {{ 'selected' if department_id == d.id }}>{{ d.name }}</option>{% endfor %}
   </select>
-  <span class="grow"></span>
-  {{ ui.table_tools("admissions-table", "admissions") }}
+  <span class="spacer"></span>
+  {{ ui.tools("admissions-table", "admissions") }}
 </form>
 
-<div class="card card-flush reveal">
-  <div class="card-body">
-    {% if admissions %}
-    <div class="table-wrap">
-      <table class="table" id="admissions-table" data-enhance>
-        <thead><tr><th data-sort>#</th><th data-sort>Patient</th><th data-sort>Ward · bed</th><th data-sort>Physician</th><th data-sort>Entry</th><th data-sort>Stay</th><th>Reason</th><th>Status</th></tr></thead>
-        <tbody>
-          {% for a in admissions %}
-          <tr data-href="{{ url_for('admissions.detail', admission_id=a.id) }}">
-            <td class="mono">#{{ a.id }}</td>
-            <td>{{ ui.person(a.patient.name if a.patient else '—', a.patientID) }}</td>
-            <td>{{ a.bed.department.name if a.bed and a.bed.department else '—' }}<div class="cell-sub mono">room {{ a.bed.room if a.bed else '—' }} · bed {{ a.bedID or '—' }}</div></td>
-            <td>{{ a.employee.name if a.employee else '—' }}</td>
-            <td class="mono" data-value="{{ a.entrydate }}">{{ a.entrydate|d }}</td>
-            <td class="mono" data-value="{{ a.length_of_stay_days or 0 }}">{{ a.length_of_stay_days if a.length_of_stay_days is not none else '—' }} d</td>
-            <td class="truncate" style="max-width:240px">{{ a.reason or '—' }}</td>
-            <td>{% if a.is_active %}{{ ui.pill('Occupied', 'Active') }}{% else %}{{ ui.pill('Completed', 'Discharged ' ~ (a.exitdate|d('%d %b'))) }}{% endif %}</td>
-          </tr>
-          {% endfor %}
-        </tbody>
-      </table>
-    </div>
-    {{ ui.pager(pagination, 'admissions.index') }}
-    {% else %}
-      {{ ui.empty("No admissions to show", "Change the filter or admit a patient.", "bed") }}
-    {% endif %}
+<div class="box">
+  {% if admissions %}
+  <div class="table-wrap">
+    <table class="table" id="admissions-table" data-sortable>
+      <thead><tr><th data-sort class="num">#</th><th data-sort>Patient</th><th data-sort>Department / bed</th><th data-sort>Doctor</th><th data-sort>Admitted</th><th data-sort class="num">Days</th><th>Reason</th><th>Status</th></tr></thead>
+      <tbody>
+        {% for a in admissions %}
+        <tr data-href="{{ url_for('admissions.detail', admission_id=a.id) }}">
+          <td class="num"><a href="{{ url_for('admissions.detail', admission_id=a.id) }}">{{ a.id }}</a></td>
+          <td>{{ a.patient.name if a.patient else '-' }}<div class="sub">{{ a.patientID }}</div></td>
+          <td>{{ a.bed.department.name if a.bed and a.bed.department else '-' }}<div class="sub">Room {{ a.bed.room if a.bed and a.bed.room else '-' }}, bed {{ a.bedID or '-' }}</div></td>
+          <td>{{ a.employee.name if a.employee else '-' }}</td>
+          <td class="nowrap" data-value="{{ a.entrydate }}">{{ a.entrydate|d }}</td>
+          <td class="num">{{ a.length_of_stay_days if a.length_of_stay_days is not none else '-' }}</td>
+          <td>{{ a.reason or '-' }}</td>
+          <td class="nowrap">{% if a.is_active %}{{ ui.badge('Active', 'In hospital') }}{% else %}<span class="small muted">Discharged {{ a.exitdate|d }}</span>{% endif %}</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
   </div>
+  {{ ui.pager(pagination, 'admissions.index') }}
+  {% else %}{{ ui.empty("No admissions match these filters.") }}{% endif %}
 </div>
 {% endblock %}

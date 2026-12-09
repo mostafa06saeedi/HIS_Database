@@ -3,6 +3,7 @@ from datetime import time
 from urllib.parse import urlparse
 
 from flask import current_app, flash, redirect, request, url_for
+from sqlalchemy.orm import joinedload
 
 from app.extensions import db
 from app.models import (
@@ -24,7 +25,7 @@ from app.models import (
 
 def patient_choices(blank=None):
     choices = [
-        (p.nationalID, f"{p.name} · {p.nationalID}")
+        (p.nationalID, f"{p.name} ({p.nationalID})")
         for p in Patient.query.order_by(Patient.name).all()
     ]
     return ([("", blank)] if blank else []) + choices
@@ -32,11 +33,15 @@ def patient_choices(blank=None):
 
 def doctor_choices(blank=None):
     doctors = (
-        Employee.query.join(Doctor, Doctor.employeeID == Employee.id)
+        Employee.query.options(joinedload(Employee.doctor_profile))
+        .join(Doctor, Doctor.employeeID == Employee.id)
         .order_by(Employee.name)
         .all()
     )
-    choices = [(e.id, f"{e.name}" + (f" · {e.doctor_profile.specialization}" if e.doctor_profile and e.doctor_profile.specialization else "")) for e in doctors]
+    choices = []
+    for e in doctors:
+        specialty = e.doctor_profile.specialization if e.doctor_profile else None
+        choices.append((e.id, f"{e.name} ({specialty})" if specialty else e.name))
     return ([(0, blank)] if blank else []) + choices
 
 
@@ -66,7 +71,7 @@ def drug_choices(blank=None):
 
 
 def icd_choices(blank=None):
-    choices = [(d.id, f"{d.code} · {d.name}") for d in ICDDisease.query.order_by(ICDDisease.code).all()]
+    choices = [(d.id, f"{d.code} {d.name}") for d in ICDDisease.query.order_by(ICDDisease.code).all()]
     return ([(0, blank)] if blank else []) + choices
 
 
@@ -76,7 +81,7 @@ def reference_choices(blank=None):
 
 
 def storage_choices(blank=None):
-    choices = [(s.id, f"{s.name} · {s.inventory or 0} in stock") for s in Storage.query.order_by(Storage.name).all()]
+    choices = [(s.id, f"{s.name} ({s.inventory or 0} in stock)") for s in Storage.query.order_by(Storage.name).all()]
     return ([(0, blank)] if blank else []) + choices
 
 
@@ -86,19 +91,31 @@ def payment_method_choices(blank=None):
 
 
 def free_bed_choices():
-    return [(b.id, b.label) for b in Bed.query.filter(Bed.status == "Free").order_by(Bed.departmentID, Bed.id).all()]
+    free_beds = (
+        Bed.query.options(joinedload(Bed.department))
+        .filter(Bed.status == "Free")
+        .order_by(Bed.departmentID, Bed.id)
+        .all()
+    )
+    return [(b.id, b.label) for b in free_beds]
 
 
 def active_admission_choices(blank=None):
-    rows = Admission.query.filter(Admission.exitdate.is_(None)).order_by(Admission.entrydate.desc()).all()
-    choices = [(a.id, f"#{a.id} · {a.patient.name if a.patient else '—'} · Bed {a.bedID}") for a in rows]
+    rows = (
+        Admission.query.options(joinedload(Admission.patient))
+        .filter(Admission.exitdate.is_(None))
+        .order_by(Admission.entrydate.desc())
+        .all()
+    )
+    choices = [(a.id, f"#{a.id} {a.patient.name if a.patient else '-'}, bed {a.bedID}") for a in rows]
     return ([(0, blank)] if blank else []) + choices
 
 
 def encounter_choices(patient_id):
     """Appointments + admissions of one patient (for diagnosis/lab/Rx forms)."""
     appointments = (
-        Appointment.query.filter_by(patientID=patient_id)
+        Appointment.query.options(joinedload(Appointment.department))
+        .filter_by(patientID=patient_id)
         .order_by(Appointment.date.desc())
         .all()
     )
@@ -107,13 +124,13 @@ def encounter_choices(patient_id):
         .order_by(Admission.entrydate.desc())
         .all()
     )
-    choices = [("", "— choose an encounter —")]
+    choices = [("", "Select a visit")]
     choices += [
-        (f"adm-{a.id}", f"Admission #{a.id} · {a.entrydate} · {a.reason or 'inpatient stay'}" + (" (active)" if a.is_active else ""))
+        (f"adm-{a.id}", f"Admission #{a.id}, {a.entrydate}, {a.reason or 'inpatient stay'}" + (" (current)" if a.is_active else ""))
         for a in admissions
     ]
     choices += [
-        (f"apt-{a.id}", f"Appointment #{a.id} · {a.date} {a.time.strftime('%H:%M') if a.time else ''} · {a.department.name if a.department else ''}")
+        (f"apt-{a.id}", f"Appointment #{a.id}, {a.date} {a.time.strftime('%H:%M') if a.time else ''}, {a.department.name if a.department else ''}")
         for a in appointments
     ]
     return choices

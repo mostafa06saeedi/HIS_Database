@@ -1,8 +1,9 @@
-"""Module 1 — Patient Management (+ Phase 2 allergies, follow-ups, outcomes)."""
+"""Patients: list, registration, the patient page and its clinical forms."""
 from collections import defaultdict
 from datetime import date, datetime
 
-from flask import flash, redirect, render_template, request, url_for
+from flask import abort, flash, redirect, render_template, request, url_for
+from sqlalchemy.orm import joinedload, selectinload
 
 from app.blueprints.common import (
     doctor_choices,
@@ -33,19 +34,27 @@ from app.models import (
     Insurance,
     Invoice,
     LabImagingRequest,
+    LabResult,
     Log,
     MedicalRecord,
     Patient,
     PatientAllergy,
     Prescription,
+    PrescriptionItem,
     SurgeryRecord,
     TreatmentOutcome,
 )
 
 
+VITAL_LABELS = {
+    "HeartRate": "Heart rate", "SpO2": "SpO2", "SystolicBP": "Systolic BP", "DiastolicBP": "Diastolic BP",
+    "Temperature": "Temperature", "RespiratoryRate": "Respiratory rate", "GlucoseLevel": "Glucose",
+}
+
+
 def _insurance_choices():
-    return [(0, "— none —")] + [
-        (i.id, f"{i.name} · {i.coveragepercent:g}%" if i.coveragepercent is not None else i.name)
+    return [(0, "None")] + [
+        (i.id, f"{i.name} ({i.coveragepercent:g}%)" if i.coveragepercent is not None else i.name)
         for i in Insurance.query.order_by(Insurance.name).all()
     ]
 
@@ -68,7 +77,10 @@ def _diagnoses_for(patient):
 
 def _lab_requests_for(patient):
     return (
-        LabImagingRequest.query.outerjoin(Appointment, LabImagingRequest.appointmentID == Appointment.id)
+        LabImagingRequest.query.options(
+            selectinload(LabImagingRequest.results).joinedload(LabResult.reference_range)
+        )
+        .outerjoin(Appointment, LabImagingRequest.appointmentID == Appointment.id)
         .outerjoin(Admission, LabImagingRequest.admissionID == Admission.id)
         .filter(
             db.or_(
@@ -104,7 +116,7 @@ def _vitals_for(patient):
         charts[kind] = {
             "type": "line",
             "labels": [e.timestamp.strftime("%d %b %H:%M") if e.timestamp else "" for e in entries],
-            "datasets": [{"label": kind, "data": [e.value for e in entries], "tone": "cyan", "fill": True}],
+            "datasets": [{"label": VITAL_LABELS.get(kind, kind), "data": [e.value for e in entries], "tone": "cyan"}],
             "zero": False,
         }
     return list(latest.values()), charts
@@ -117,8 +129,8 @@ def _timeline(patient, diagnoses, prescriptions, lab_requests, followups):
             events.append({
                 "when": datetime.combine(a.date, a.time or datetime.min.time()),
                 "icon": "calendar", "tone": a.status,
-                "title": f"Appointment · {a.department.name if a.department else ''}",
-                "meta": f"{a.employee.name if a.employee else ''} · {a.appointment_type or ''}",
+                "title": f"Appointment, {a.department.name}" if a.department else "Appointment",
+                "meta": ", ".join(x for x in [a.employee.name if a.employee else "", "online" if a.appointment_type == "Online" else "in person"] if x),
                 "status": a.status,
             })
     for adm in patient.admissions:
@@ -126,7 +138,7 @@ def _timeline(patient, diagnoses, prescriptions, lab_requests, followups):
             events.append({
                 "when": datetime.combine(adm.entrydate, datetime.min.time()),
                 "icon": "bed", "tone": "occupied",
-                "title": f"Admitted · Bed {adm.bedID}",
+                "title": f"Admitted to bed {adm.bedID}",
                 "meta": adm.reason or "",
                 "status": "Active" if adm.is_active else None,
                 "url": url_for("admissions.detail", admission_id=adm.id),
@@ -136,7 +148,7 @@ def _timeline(patient, diagnoses, prescriptions, lab_requests, followups):
                 "when": datetime.combine(adm.exitdate, datetime.max.time()),
                 "icon": "check-circle", "tone": "good",
                 "title": "Discharged",
-                "meta": f"after {adm.length_of_stay_days} day(s)",
+                "meta": f"after {adm.length_of_stay_days} days",
                 "url": url_for("admissions.detail", admission_id=adm.id),
             })
     for d in diagnoses:
@@ -145,7 +157,7 @@ def _timeline(patient, diagnoses, prescriptions, lab_requests, followups):
             events.append({
                 "when": datetime.combine(when, datetime.min.time()),
                 "icon": "stethoscope", "tone": "info",
-                "title": f"Diagnosis · {d.icd.code if d.icd else ''}",
+                "title": f"Diagnosis {d.icd.code}" if d.icd else "Diagnosis",
                 "meta": d.icd.name if d.icd else (d.description or ""),
             })
     for p in prescriptions:
@@ -185,7 +197,7 @@ def _timeline(patient, diagnoses, prescriptions, lab_requests, followups):
             events.append({
                 "when": when, "icon": "scalpel", "tone": s.status,
                 "title": s.procedureName or "Surgery",
-                "meta": f"OR {s.operating_room.roomNumber if s.operating_room else ''}",
+                "meta": f"Room {s.operating_room.roomNumber}" if s.operating_room else "",
                 "status": s.status,
             })
     events.sort(key=lambda e: e["when"], reverse=True)
@@ -199,7 +211,7 @@ def index():
     insurance_id = request.args.get("insurance", type=int)
     status = request.args.get("status", "")
 
-    query = Patient.query
+    query = Patient.query.options(joinedload(Patient.insurance))
     if term:
         like = f"%{term}%"
         query = query.filter(
@@ -221,8 +233,6 @@ def index():
     stats = {
         "total": Patient.query.count(),
         "inpatients": len(active_ids),
-        "female": Patient.query.filter(Patient.gender == "Female").count(),
-        "male": Patient.query.filter(Patient.gender == "Male").count(),
     }
     return render_template(
         "patients/list.html",
@@ -266,10 +276,26 @@ def create():
 
 @bp.route("/<national_id>")
 def detail(national_id):
-    patient = db.get_or_404(Patient, national_id)
+    patient = db.session.get(
+        Patient,
+        national_id,
+        options=[
+            joinedload(Patient.insurance),
+            selectinload(Patient.appointments).options(
+                joinedload(Appointment.employee), joinedload(Appointment.department)
+            ),
+            selectinload(Patient.admissions),
+        ],
+    )
+    if patient is None:
+        abort(404)
     diagnoses = _diagnoses_for(patient)
     prescriptions = (
-        Prescription.query.filter_by(patientID=patient.nationalID)
+        Prescription.query.options(
+            joinedload(Prescription.employee),
+            selectinload(Prescription.items).joinedload(PrescriptionItem.drug),
+        )
+        .filter_by(patientID=patient.nationalID)
         .order_by(Prescription.date.desc(), Prescription.id.desc())
         .all()
     )
@@ -300,16 +326,16 @@ def detail(national_id):
     diagnosis_form.encounter.choices = encounter_choices(patient.nationalID)
     diagnosis_form.icdID.choices = icd_choices()
     allergy_form = PatientAllergyForm()
-    allergy_form.drugID.choices = drug_choices(blank="— not a catalogued drug —")
+    allergy_form.drugID.choices = drug_choices(blank="Not in the drug list")
     followup_form = FollowUpForm()
     followup_form.employeeID.choices = doctor_choices()
-    followup_form.doctordiagnosisID.choices = [(0, "— not tied to a diagnosis —")] + [
+    followup_form.doctordiagnosisID.choices = [(0, "Not linked to a diagnosis")] + [
         (d.id, d.label) for d in diagnoses
     ]
     followup_form.followUpDate.data = date.today()
     outcome_form = TreatmentOutcomeForm()
-    outcome_form.complicationICD_ID.choices = icd_choices(blank="— none —")
-    outcome_form.evaluatedbyemployeeID.choices = doctor_choices(blank="— unspecified —")
+    outcome_form.complicationICD_ID.choices = icd_choices(blank="None")
+    outcome_form.evaluatedbyemployeeID.choices = doctor_choices(blank="Not specified")
 
     balance = sum(inv.remaining_balance or 0 for inv in invoices)
     return render_template(
@@ -354,7 +380,7 @@ def edit(national_id):
         flash(f"Patient {patient.name} updated.", "success")
         return redirect(url_for("patients.detail", national_id=patient.nationalID))
 
-    form.nationalID.data = patient.nationalID  # PK — not editable
+    form.nationalID.data = patient.nationalID  # PK - not editable
     return render_template("patients/form.html", form=form, patient=patient)
 
 
@@ -407,10 +433,10 @@ def add_diagnosis(national_id):
 
 @bp.route("/<national_id>/allergies", methods=["POST"])
 def add_allergy(national_id):
-    """sp_RecordPatientAllergy (§5) — checked live by trg_prescriptionitem_safety_check."""
+    """sp_RecordPatientAllergy (§5) - checked live by trg_prescriptionitem_safety_check."""
     patient = db.get_or_404(Patient, national_id)
     form = PatientAllergyForm()
-    form.drugID.choices = drug_choices(blank="— not a catalogued drug —")
+    form.drugID.choices = drug_choices(blank="Not in the drug list")
     if form.validate_on_submit():
         if not form.drugID.data and not form.substanceName.data:
             flash("Give either a catalogued drug or a substance name.", "error")
@@ -432,11 +458,11 @@ def add_allergy(national_id):
 
 @bp.route("/<national_id>/followups", methods=["POST"])
 def add_followup(national_id):
-    """sp_AddFollowUp (§2) — a change description is required when the plan changed."""
+    """sp_AddFollowUp (§2) - a change description is required when the plan changed."""
     patient = db.get_or_404(Patient, national_id)
     form = FollowUpForm()
     form.employeeID.choices = doctor_choices()
-    form.doctordiagnosisID.choices = [(0, "—")] + [(d.id, d.label) for d in _diagnoses_for(patient)]
+    form.doctordiagnosisID.choices = [(0, "-")] + [(d.id, d.label) for d in _diagnoses_for(patient)]
     if form.validate_on_submit():
         if form.treatmentChanged.data and not form.changeDescription.data:
             flash("Describe the change when the treatment plan changed.", "error")
@@ -464,8 +490,8 @@ def add_outcome(national_id, diagnosis_id):
     """sp_RecordTreatmentOutcome (§1)."""
     diagnosis = db.get_or_404(DoctorDiagnosis, diagnosis_id)
     form = TreatmentOutcomeForm()
-    form.complicationICD_ID.choices = icd_choices(blank="— none —")
-    form.evaluatedbyemployeeID.choices = doctor_choices(blank="— unspecified —")
+    form.complicationICD_ID.choices = icd_choices(blank="None")
+    form.evaluatedbyemployeeID.choices = doctor_choices(blank="Not specified")
     if form.validate_on_submit():
         db.session.add(TreatmentOutcome(
             doctordiagnosisID=diagnosis.id,

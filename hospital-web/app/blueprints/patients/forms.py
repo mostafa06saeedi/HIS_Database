@@ -17,7 +17,7 @@ class PatientForm(FlaskForm):
     # CK_patient_gender only accepts 'Male' / 'Female' (or NULL)
     gender = SelectField(
         "Gender",
-        choices=[("", "—"), ("Male", "Male · مرد"), ("Female", "Female · زن")],
+        choices=[("", "-"), ("Male", "Male"), ("Female", "Female")],
         validators=[Optional()],
     )
     phone = StringField("Phone", validators=[Optional(), Length(max=255)])
@@ -30,7 +30,7 @@ class MedicalRecordForm(FlaskForm):
     predrugconsumption = TextAreaField("Prior drug consumption", validators=[Optional(), Length(max=255)])
     smokingHistory = SelectField(
         "Smoking history",
-        choices=[("", "—"), ("never", "Never"), ("former", "Former"), ("current", "Current")],
+        choices=[("", "-"), ("never", "Never"), ("former", "Former"), ("current", "Current")],
         validators=[Optional()],
     )
     weight = FloatField("Weight (kg)", validators=[Optional(), NumberRange(min=0, max=500)])
@@ -39,14 +39,14 @@ class MedicalRecordForm(FlaskForm):
 
 
 class DiagnosisForm(FlaskForm):
-    """sp_AddDoctorDiagnosis — CK_doctordiagnosis_source needs an encounter."""
+    """sp_AddDoctorDiagnosis - CK_doctordiagnosis_source needs an encounter."""
     encounter = SelectField("Encounter", validators=[DataRequired()])
     icdID = SelectField("ICD-10 code", coerce=int, validators=[DataRequired()])
     description = StringField("Clinical note", validators=[Optional(), Length(max=255)])
 
 
 class PatientAllergyForm(FlaskForm):
-    """§5 — either drugID or substanceName (CK_patientallergy_source)."""
+    """§5 - either drugID or substanceName (CK_patientallergy_source)."""
     drugID = SelectField("Catalogued drug", coerce=int, validators=[Optional()])
     substanceName = StringField("Other substance", validators=[Optional(), Length(max=255)])
     severity = SelectField(
@@ -58,7 +58,7 @@ class PatientAllergyForm(FlaskForm):
 
 
 class FollowUpForm(FlaskForm):
-    """§2 — patient follow-up / treatment tracking (sp_AddFollowUp)."""
+    """§2 - patient follow-up / treatment tracking (sp_AddFollowUp)."""
     employeeID = SelectField("Doctor", coerce=int, validators=[DataRequired()])
     doctordiagnosisID = SelectField("Condition tracked", coerce=int, validators=[Optional()])
     followUpDate = DateField("Follow-up date", validators=[DataRequired()])
@@ -74,7 +74,7 @@ class FollowUpForm(FlaskForm):
 
 
 class TreatmentOutcomeForm(FlaskForm):
-    """§1 — treatment outcome per diagnosed condition (sp_RecordTreatmentOutcome)."""
+    """§1 - treatment outcome per diagnosed condition (sp_RecordTreatmentOutcome)."""
     outcomeStatus = SelectField(
         "Outcome",
         choices=[

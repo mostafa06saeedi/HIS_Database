@@ -1,5 +1,5 @@
 """
-Module 4 — Staff Management (ISA inheritance)
+Module 4 - Staff Management (ISA inheritance)
 Mirrors: department, employee, doctor, surgeon, nurse, adminstaff,
          shift, employeeshift
 """
@@ -31,7 +31,7 @@ class Employee(db.Model):
 
     department = db.relationship("Department", back_populates="employees")
 
-    # ISA subtype rows (each optional — a given employee has at most one)
+    # ISA subtype rows (each optional - a given employee has at most one)
     doctor_profile = db.relationship(
         "Doctor", back_populates="employee", uselist=False
     )

@@ -1,8 +1,8 @@
 """
-Module 5 — Lab & Imaging
+Module 5 - Lab & Imaging
 Mirrors: Labimagingrequest, isCritical, labresult, labalert
 
-isCritical keeps its original name — labresult.status tracks workflow
+isCritical keeps its original name - labresult.status tracks workflow
 ('Pending'/'Completed'), while clinical severity lives on labalert.severity
 ('Normal'/'Moderate'/'Critical'), auto-populated by trg_labresult_critical_alert.
 """
@@ -23,9 +23,13 @@ class IsCritical(db.Model):
     def range_label(self):
         if self.referenceMin is None and self.referenceMax is None:
             return "qualitative"
-        low = "—" if self.referenceMin is None else f"{self.referenceMin:g}"
-        high = "—" if self.referenceMax is None else f"{self.referenceMax:g}"
-        return f"{low} – {high} {self.unit or ''}".strip()
+        if self.referenceMin is None:
+            text = f"up to {self.referenceMax:g}"
+        elif self.referenceMax is None:
+            text = f"{self.referenceMin:g} or more"
+        else:
+            text = f"{self.referenceMin:g}-{self.referenceMax:g}"
+        return f"{text} {self.unit or ''}".strip()
 
 
 class LabImagingRequest(db.Model):
@@ -64,7 +68,7 @@ class LabResult(db.Model):
         db.Integer, db.ForeignKey("Labimagingrequest.id")
     )
     value = db.Column(db.String(255))
-    status = db.Column(db.String(255))   # 'Pending' | 'Completed' — workflow, not severity
+    status = db.Column(db.String(255))   # 'Pending' | 'Completed' - workflow, not severity
     date = db.Column(db.Date)
     description = db.Column(db.String(255))
 
@@ -82,7 +86,7 @@ class LabResult(db.Model):
 
     @property
     def flag(self):
-        """'low' / 'high' / 'normal' / None — the same comparison the trigger makes."""
+        """'low' / 'high' / 'normal' / None - the same comparison the trigger makes."""
         number = self.numeric_value
         ref = self.reference_range
         if number is None or ref is None:

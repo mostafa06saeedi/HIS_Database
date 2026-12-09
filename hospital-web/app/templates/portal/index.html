@@ -1,80 +1,83 @@
 {% extends "shared/base.html" %}
 {% import "shared/macros.html" as ui %}
-{% block title %}My health{% endblock %}
+{% block title %}My page{% endblock %}
 
 {% block content %}
-{% set page_title %}Hello, <span class="grad">{{ patient.name.split(' ')[0] }}</span>{% endset %}
-{% call ui.page_header("Patient portal · vw_MyProfile", page_title, "Your appointments, results, prescriptions and bills in one place. You only ever see your own records — the same guarantee row-level security gives your database login.") %}
-  <a class="btn" href="{{ url_for('portal.book') }}">{{ ui.icon("calendar-plus") }} Book a visit</a>
+{% call ui.header(patient.name, "National ID " ~ patient.nationalID) %}
+  <a class="btn primary" href="{{ url_for('portal.book') }}">Book appointment</a>
 {% endcall %}
 
-<div class="grid grid-4 mb-3">
-  {{ ui.kpi("Next appointment", (next_appointment.date|d('%d %b')) if next_appointment else 'None', "calendar", "cyan", ((next_appointment.time|hm) ~ " · " ~ (next_appointment.employee.name if next_appointment.employee else '')) if next_appointment else "book one any time", url_for('portal.appointments')) }}
-  {{ ui.kpi("Hospital stay", ("Bed " ~ admission.bedID) if admission else 'Not admitted', "bed", "critical" if admission else "good", ("day " ~ admission.length_of_stay_days ~ " · " ~ (admission.reason or '')) if admission else "vw_MyAdmissions") }}
-  {{ ui.kpi("Lab results", results|length, "flask", "violet", "latest results on file", url_for('portal.results')) }}
-  {{ ui.kpi("Balance due", balance|money(2), "wallet", "critical" if balance > 0 else "good", "after insurance", url_for('portal.bills')) }}
-</div>
-
 {% if allergies %}
-<div class="banner t-critical mb-3 reveal">{{ ui.icon("alert") }}<div><b>Allergies on file:</b> {% for a in allergies %}{{ a.drug.name if a.drug else a.substanceName }} ({{ a.severity }}){{ ', ' if not loop.last }}{% endfor %}. Every new prescription is checked against them automatically.</div></div>
+<div class="callout bad">Allergies on file: {% for a in allergies %}{{ a.drug.name if a.drug else a.substanceName }} ({{ a.severity|lower }}){{ ', ' if not loop.last }}{% endfor %}. New prescriptions are checked against them.</div>
 {% endif %}
 
-<div class="grid grid-main">
-  <div class="stack">
-    <div class="card reveal">
-      <div class="card-head"><div><h3 class="card-title">{{ ui.icon("calendar") }} Upcoming appointments</h3><p class="card-sub">vw_MyAppointments</p></div><a class="card-link" href="{{ url_for('portal.appointments') }}">All {{ ui.icon("arrow-right", "i-sm") }}</a></div>
-      <div class="card-body">
-        {% if upcoming %}
-        <ul class="list">
-          {% for a in upcoming[:4] %}
-          <li class="list-item">
-            <div class="kpi-icon tone-var-cyan" style="width:48px;height:48px;flex-direction:column;line-height:1"><b style="font-size:16px">{{ a.date.day }}</b><span class="xs">{{ a.date.strftime('%b') }}</span></div>
-            <div class="grow"><div class="t">{{ a.time|hm }} · {{ a.employee.name if a.employee else 'Doctor' }}</div><div class="m">{{ a.department.name if a.department else '' }} · {{ a.appointment_type|status_label }}</div></div>
-            {{ ui.pill(a.status) }}
-          </li>
-          {% endfor %}
-        </ul>
-        {% else %}{{ ui.empty("No upcoming visits", "Book an appointment with any of our doctors.", "calendar") }}{% endif %}
-      </div>
-    </div>
+<div class="stats">
+  {{ ui.stat("Next appointment", (next_appointment.date|d('%d %b')) if next_appointment else 'None', ((next_appointment.time|hm) ~ ", " ~ (next_appointment.employee.name if next_appointment.employee else '')) if next_appointment else None, url_for('portal.appointments')) }}
+  {{ ui.stat("Hospital stay", ("Bed " ~ admission.bedID) if admission else 'Not admitted', ("day " ~ admission.length_of_stay_days) if admission else None) }}
+  {{ ui.stat("To pay", balance|money(2), "after insurance", url_for('portal.bills'), "bad" if balance > 0 else None) }}
+</div>
 
-    <div class="card reveal">
-      <div class="card-head"><div><h3 class="card-title">{{ ui.icon("flask") }} Recent lab results</h3><p class="card-sub">vw_MyLabResults</p></div><a class="card-link" href="{{ url_for('portal.results') }}">All {{ ui.icon("arrow-right", "i-sm") }}</a></div>
-      <div class="card-body">
-        {% if results %}
-        <ul class="list">
-          {% for r in results %}
-          <li class="list-item"><span class="feed-icon t-{{ 'critical' if r.flag in ['low', 'high'] else 'good' }}">{{ ui.icon("flask") }}</span>
-            <div class="grow"><div class="t">{{ r.reference_range.type if r.reference_range else 'Result' }} · <code>{{ r.value }} {{ r.reference_range.unit if r.reference_range and r.reference_range.unit else '' }}</code></div><div class="m">{{ r.date|d }} · reference {{ r.reference_range.range_label if r.reference_range else '—' }}</div></div>
-            {% if r.flag in ['low', 'high'] %}{{ ui.pill(r.flag, r.flag|upper) }}{% elif r.flag == 'normal' %}{{ ui.pill('normal', 'Normal') }}{% endif %}</li>
-          {% endfor %}
-        </ul>
-        {% else %}{{ ui.empty("No results yet", "", "flask") }}{% endif %}
-      </div>
-    </div>
+<div class="cols">
+  <div class="box">
+    <div class="box-head"><h2>Upcoming appointments</h2><a href="{{ url_for('portal.appointments') }}">All</a></div>
+    {% if upcoming %}
+    <ul class="list box-body">
+      {% for a in upcoming[:4] %}
+      <li>
+        <span class="when">{{ a.date|d('%a %d %b') }}<br>{{ a.time|hm }}</span>
+        <div class="grow">{{ a.employee.name if a.employee else 'Doctor' }}<div class="small faint">{{ a.department.name if a.department else '' }}, {{ 'online' if a.appointment_type == 'Online' else 'in person' }}</div></div>
+        {{ ui.badge(a.status) }}
+      </li>
+      {% endfor %}
+    </ul>
+    {% else %}{{ ui.empty("No upcoming appointments.") }}{% endif %}
   </div>
 
-  <div class="stack">
-    <div class="card card-pad reveal">
-      <div class="row" style="gap:14px">{{ ui.avatar(patient.name, "lg") }}<div><div class="strong" style="font-size:17px">{{ patient.name }}</div><div class="small dim mono">{{ patient.nationalID }}</div></div></div>
-      <div class="divider"></div>
-      <div class="kv-grid" style="grid-template-columns: repeat(2, 1fr)">
-        <div><div class="kv-label">Age</div><div class="kv-value">{{ patient.age if patient.age is not none else '—' }}</div></div>
-        <div><div class="kv-label">Insurance</div><div class="kv-value">{{ patient.insurance.name if patient.insurance else '—' }}</div></div>
-        <div><div class="kv-label">BMI</div><div class="kv-value">{{ record.bmi if record and record.bmi else '—' }}</div></div>
-        <div><div class="kv-label">Blood pressure</div><div class="kv-value mono">{{ record.bloodpressure if record and record.bloodpressure else '—' }}</div></div>
-        <div><div class="kv-label">Phone</div><div class="kv-value mono">{{ patient.phone or '—' }}</div></div>
-        <div><div class="kv-label">Smoking</div><div class="kv-value">{{ (record.smokingHistory or '—')|capitalize if record else '—' }}</div></div>
-      </div>
+  <div class="box">
+    <div class="box-head"><h2>My details</h2></div>
+    <div class="box-body">
+      <dl class="details">
+        <div><dt>Age</dt><dd>{{ patient.age if patient.age is not none else '-' }}</dd></div>
+        <div><dt>Phone</dt><dd>{{ patient.phone or '-' }}</dd></div>
+        <div><dt>Insurance</dt><dd>{{ patient.insurance.name if patient.insurance else 'None' }}</dd></div>
+        <div><dt>BMI</dt><dd>{{ record.bmi if record and record.bmi else '-' }}</dd></div>
+        <div><dt>Blood pressure</dt><dd>{{ record.bloodpressure if record and record.bloodpressure else '-' }}</dd></div>
+        <div><dt>Smoking</dt><dd>{{ (record.smokingHistory or '-')|capitalize if record else '-' }}</dd></div>
+      </dl>
+      <p class="note" style="margin:12px 0 0">If something here is wrong, tell the reception desk on your next visit.</p>
     </div>
-    <div class="card reveal">
-      <div class="card-head"><div><h3 class="card-title">{{ ui.icon("pill") }} Medications</h3><p class="card-sub">vw_MyPrescriptions</p></div><a class="card-link" href="{{ url_for('portal.prescriptions') }}">All {{ ui.icon("arrow-right", "i-sm") }}</a></div>
-      <div class="card-body">
-        {% if prescriptions %}
-        <ul class="list">{% for p in prescriptions %}<li class="list-item"><span class="feed-icon t-{{ p.status|tone }}">{{ ui.icon("pill") }}</span><div class="grow"><div class="t truncate">{{ p.drug_names }}</div><div class="m">{{ p.date|d }} · {{ p.employee.name if p.employee else '' }}</div></div>{{ ui.pill(p.status) }}</li>{% endfor %}</ul>
-        {% else %}<p class="dim small mb-0">No prescriptions.</p>{% endif %}
-      </div>
-    </div>
+  </div>
+</div>
+
+<div class="cols">
+  <div class="box">
+    <div class="box-head"><h2>Recent lab results</h2><a href="{{ url_for('portal.results') }}">All</a></div>
+    {% if results %}
+    <div class="table-wrap"><table class="table">
+      <thead><tr><th>Date</th><th>Test</th><th class="num">Result</th><th>Normal range</th></tr></thead>
+      <tbody>
+        {% for r in results %}
+        <tr>
+          <td class="nowrap">{{ r.date|d }}</td>
+          <td>{{ r.reference_range.type if r.reference_range else 'Result' }}</td>
+          <td class="num {{ 'bad-text' if r.flag in ['low', 'high'] }}">{{ r.value }}{% if r.flag in ['low', 'high'] %} ({{ r.flag }}){% endif %}</td>
+          <td class="small muted">{{ r.reference_range.range_label if r.reference_range else '-' }}</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table></div>
+    {% else %}{{ ui.empty("No results yet.") }}{% endif %}
+  </div>
+
+  <div class="box">
+    <div class="box-head"><h2>Prescriptions</h2><a href="{{ url_for('portal.prescriptions') }}">All</a></div>
+    {% if prescriptions %}
+    <ul class="list box-body">
+      {% for p in prescriptions %}
+      <li><span class="when">{{ p.date|d('%d %b') }}</span><div class="grow">{{ p.drug_names }}<div class="small faint">{{ p.employee.name if p.employee else '' }}</div></div>{{ ui.badge(p.status) }}</li>
+      {% endfor %}
+    </ul>
+    {% else %}{{ ui.empty("No prescriptions.") }}{% endif %}
   </div>
 </div>
 {% endblock %}

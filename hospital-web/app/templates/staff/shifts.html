@@ -1,66 +1,63 @@
 {% extends "shared/base.html" %}
 {% import "shared/macros.html" as ui %}
-{% block title %}Shift roster{% endblock %}
+{% block title %}Shifts{% endblock %}
 
 {% block content %}
-{% call ui.page_header("Module 4 · Staff Management", "Shift <span class='grad'>roster</span>", "Week of " ~ (week_start|d('%d %B %Y')) ~ " — shifts and the staff assigned to them (many-to-many via employeeshift).") %}
-  <a class="btn btn-ghost btn-sm" href="{{ url_for('staff.shifts', week=prev_week) }}">{{ ui.icon("chevron-left") }} Previous</a>
-  <a class="btn btn-ghost btn-sm" href="{{ url_for('staff.shifts', week=this_week) }}">This week</a>
-  <a class="btn btn-ghost btn-sm" href="{{ url_for('staff.shifts', week=next_week) }}">Next {{ ui.icon("chevron-right") }}</a>
+{% call ui.header("Shifts", "Week of " ~ (week_start|d('%d %B %Y')) ~ ": " ~ type_counts.get('Morning', 0) ~ " morning, " ~ type_counts.get('Evening', 0) ~ " evening, " ~ type_counts.get('Night', 0) ~ " night") %}
+  <a class="btn" href="{{ url_for('staff.shifts', week=prev_week) }}">&larr; Previous</a>
+  <a class="btn" href="{{ url_for('staff.shifts', week=this_week) }}">This week</a>
+  <a class="btn" href="{{ url_for('staff.shifts', week=next_week) }}">Next &rarr;</a>
 {% endcall %}
 
 {% if fallback %}
-<div class="banner t-info mb-2 reveal">{{ ui.icon("info") }}<div>No shifts are rostered for the current week yet — showing the most recent rostered week instead.</div></div>
+<div class="callout">There are no shifts for this week yet, so the last week that has shifts is shown.</div>
 {% endif %}
-<div class="legend mb-2 reveal">
-  <span><i class="dot dot-warn"></i>Morning · {{ type_counts.get('Morning', 0) }}</span>
-  <span><i class="dot dot-violet"></i>Evening · {{ type_counts.get('Evening', 0) }}</span>
-  <span><i class="dot dot-info"></i>Night · {{ type_counts.get('Night', 0) }}</span>
-</div>
 
-<div class="roster mb-3 reveal">
+<div class="roster">
   {% for day in days %}
-  <div class="roster-day {{ 'today' if day == now.date() }}">
-    <div class="roster-date"><b>{{ day.day }}</b><span>{{ day.strftime('%a') }}</span></div>
+  <div class="day {{ 'today' if day == now.date() }}">
+    <h3>{{ day.strftime('%a %d %b') }}</h3>
     {% for shift in roster.get(day, []) %}
-    <div class="shift-card {{ (shift.shiftType or '')|lower }}">
-      <div class="st"><span>{{ shift.shiftType }}</span><span class="mono">{{ shift.startTime|hm }}–{{ shift.endTime|hm }}</span></div>
+    <div class="shift">
+      <div><b>{{ shift.shiftType }}</b> <span class="t">{{ shift.startTime|hm }}-{{ shift.endTime|hm }}</span></div>
       <ul>
         {% for assignment in staff_by_shift.get(shift.id, []) %}
-        <li><a href="{{ url_for('staff.detail', employee_id=assignment.employeeID) }}" class="truncate" style="color:var(--text)">{{ assignment.employee.name if assignment.employee else '#' ~ assignment.employeeID }}</a>
-          {% if can_manage %}<form method="post" action="{{ url_for('staff.remove_assignment', assignment_id=assignment.id) }}" class="inline-form" data-confirm="Remove {{ assignment.employee.name if assignment.employee else 'this employee' }} from the shift?" data-confirm-label="Remove">{{ ui.csrf() }}<button type="submit" title="Remove">×</button></form>{% endif %}</li>
-        {% else %}<li class="faint">unstaffed</li>{% endfor %}
+        <li>
+          <a href="{{ url_for('staff.detail', employee_id=assignment.employeeID) }}">{{ assignment.employee.name if assignment.employee else '#' ~ assignment.employeeID }}</a>
+          {% if can_manage %}<form method="post" action="{{ url_for('staff.remove_assignment', assignment_id=assignment.id) }}" class="inline" data-confirm="Remove {{ assignment.employee.name if assignment.employee else 'this person' }} from the shift?">{{ ui.csrf() }}<button type="submit" title="Remove">&times;</button></form>{% endif %}
+        </li>
+        {% else %}<li class="faint">nobody assigned</li>{% endfor %}
       </ul>
     </div>
-    {% else %}<p class="xs faint">No shifts</p>{% endfor %}
+    {% else %}<p class="small faint">No shifts</p>{% endfor %}
   </div>
   {% endfor %}
 </div>
 
 {% if can_manage %}
-<div class="grid grid-2">
-  <div class="card reveal">
-    <div class="card-head"><h3 class="card-title">{{ ui.icon("plus") }} Create shift</h3></div>
-    <div class="card-body">
+<div class="cols">
+  <div class="box">
+    <div class="box-head"><h2>New shift</h2></div>
+    <div class="box-body">
       <form method="post" action="{{ url_for('staff.create_shift') }}" novalidate>
         {{ shift_form.hidden_tag() }}
-        <div class="form-grid">{{ ui.field(shift_form.shiftDate) }}{{ ui.field(shift_form.shiftType) }}{{ ui.field(shift_form.startTime) }}{{ ui.field(shift_form.endTime) }}</div>
-        <button class="btn btn-sm" type="submit">{{ ui.icon("plus") }} Add shift</button>
+        <div class="form-row">{{ ui.field(shift_form.shiftDate) }}{{ ui.field(shift_form.shiftType) }}{{ ui.field(shift_form.startTime) }}{{ ui.field(shift_form.endTime) }}</div>
+        <button class="btn" type="submit">Add shift</button>
       </form>
     </div>
   </div>
-  <div class="card reveal">
-    <div class="card-head"><h3 class="card-title">{{ ui.icon("user-plus") }} Assign staff to a shift</h3></div>
-    <div class="card-body">
+  <div class="box">
+    <div class="box-head"><h2>Put someone on a shift</h2></div>
+    <div class="box-body">
       {% if assign_form.shiftID.choices %}
       <form method="post" action="{{ url_for('staff.assign_shift') }}" novalidate>
         {{ assign_form.hidden_tag() }}
         <input type="hidden" name="week" value="{{ week_start.isoformat() }}">
         {{ ui.field(assign_form.shiftID) }}
         {{ ui.field(assign_form.employeeID) }}
-        <button class="btn btn-sm btn-soft" type="submit">{{ ui.icon("check") }} Assign</button>
+        <button class="btn" type="submit">Assign</button>
       </form>
-      {% else %}<p class="dim small mb-0">Create a shift for this week first.</p>{% endif %}
+      {% else %}<p class="note">Add a shift for this week first.</p>{% endif %}
     </div>
   </div>
 </div>

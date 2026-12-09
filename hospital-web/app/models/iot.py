@@ -1,5 +1,5 @@
 """
-Module 9 — IoT & Smart Alerts
+Module 9 - IoT & Smart Alerts
 Mirrors: iotdevice, devicetransfer, logs, AlertThreshold, alert
 """
 from app.extensions import db
@@ -56,7 +56,7 @@ class DeviceTransfer(db.Model):
             return f"Bed {self.bedID}"
         if self.department:
             return self.department.name
-        return "—"
+        return "-"
 
 
 class Log(db.Model):

@@ -3,18 +3,19 @@
 {% block title %}New invoice{% endblock %}
 
 {% block content %}
-{{ ui.page_header("Module 8 · Financial", "Open an <span class='grad'>invoice</span>", "sp_CreateInvoice — the invoice starts at 0 and Unpaid. The insurance plan is taken from the patient; line items drive the totals.") }}
+{{ ui.header("New invoice") }}
 
-<div class="card form-card reveal">
-  <div class="card-body">
+<div class="box form">
+  <div class="box-body">
     <form method="post" novalidate>
       {{ form.hidden_tag() }}
-      {{ ui.field(form.patientID, help="Choosing a patient loads their encounters.", attrs={"data-refresh": "1"}) }}
-      {{ ui.field(form.encounter, help="CK_invoice_source: an invoice must reference an admission or an appointment.") }}
+      {{ ui.field(form.patientID, help="Pick the patient first, then the visit to bill.", attrs={"data-refresh": "1"}) }}
+      {{ ui.field(form.encounter) }}
       {{ ui.field(form.paymentmethodID) }}
+      <p class="note">The invoice starts empty. Insurance comes from the patient's record.</p>
       <div class="form-actions">
-        <a class="btn btn-ghost" href="{{ url_for('financial.index') }}">Cancel</a>
-        <button class="btn" type="submit">{{ ui.icon("arrow-right") }} Create &amp; add items</button>
+        <button class="btn primary" type="submit">Create invoice</button>
+        <a class="btn" href="{{ url_for('financial.index') }}">Cancel</a>
       </div>
     </form>
   </div>

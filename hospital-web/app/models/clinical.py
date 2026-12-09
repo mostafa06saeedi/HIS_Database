@@ -1,11 +1,11 @@
 """
-Module 2 — Admissions & Appointments
-Module 3 — Hospital Resources
+Module 2 - Admissions & Appointments
+Module 3 - Hospital Resources
 Mirrors: appointment, bed, admission, patienttransfer
 
-Phase 2 (§3 — service quality KPIs) extends [appointment] with three
+Phase 2 (§3 - service quality KPIs) extends [appointment] with three
 nullable timestamps rather than a new table (checkInTime, serviceStartTime,
-checkOutTime) — see phase2_schemas.sql. wait_minutes below mirrors
+checkOutTime) - see phase2_schemas.sql. wait_minutes below mirrors
 fn_CalculateWaitMinutes for use when the app isn't running against the
 real SQL Server (e.g. the SQLite demo database).
 
@@ -35,8 +35,8 @@ class Bed(db.Model):
 
     @property
     def label(self):
-        dept = self.department.name if self.department else "—"
-        return f"{dept} · Room {self.room or '—'} · Bed {self.id}"
+        dept = self.department.name if self.department else "-"
+        return f"{dept}, room {self.room or '-'}, bed {self.id}"
 
 
 class Appointment(db.Model):
@@ -54,7 +54,7 @@ class Appointment(db.Model):
     status = db.Column(db.String(255))            # Scheduled | Completed | Cancelled | Rescheduled
     appointment_type = db.Column(db.String(255))  # InPerson | Online
 
-    # Phase 2 (§3 — wait-time / visit-duration KPIs)
+    # Phase 2 (§3 - wait-time / visit-duration KPIs)
     checkInTime = db.Column(db.DateTime)       # actual arrival/check-in
     serviceStartTime = db.Column(db.DateTime)  # doctor actually started seeing patient
     checkOutTime = db.Column(db.DateTime)      # visit ended
@@ -120,7 +120,7 @@ class Admission(db.Model):
     appointment = db.relationship("Appointment", back_populates="admission")
     diagnoses = db.relationship("DoctorDiagnosis", back_populates="admission")
 
-    # Phase 2 (§4 — resource optimization: a surgery may be tied to a stay)
+    # Phase 2 (§4 - resource optimization: a surgery may be tied to a stay)
     surgeries = db.relationship("SurgeryRecord", back_populates="admission")
 
     @property

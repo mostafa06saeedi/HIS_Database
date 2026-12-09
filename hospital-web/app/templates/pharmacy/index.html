@@ -3,53 +3,43 @@
 {% block title %}Pharmacy{% endblock %}
 
 {% block content %}
-{% call ui.page_header("Module 6 · Pharmacy & e-Prescriptions", "Pharmacy <span class='grad'>queue</span>", "Electronic prescriptions from physicians. Every drug added is checked against druginteraction and the patient's allergies; dispensing writes storage OUT transactions.") %}
-  <a class="btn btn-ghost" href="{{ url_for('pharmacy.drugs') }}">{{ ui.icon("layers") }} Drug catalogue</a>
-  {% if current_user.can('safety') %}<a class="btn {{ 'btn-soft critical' if pending_safety_alert_count else 'btn-ghost' }}" href="{{ url_for('safety.index') }}">{{ ui.icon("shield") }} {{ pending_safety_alert_count }} safety alert{{ 's' if pending_safety_alert_count != 1 }}</a>{% endif %}
-  {% if current_user.role in ['Doctor', 'Manager'] %}<a class="btn" href="{{ url_for('pharmacy.create') }}">{{ ui.icon("plus") }} New prescription</a>{% endif %}
+{% call ui.header("Pharmacy", counts.get('Pending', 0) ~ " prescriptions waiting to be dispensed") %}
+  <a class="btn" href="{{ url_for('pharmacy.drugs') }}">Drug list</a>
+  {% if current_user.can('safety') %}<a class="btn {{ 'danger' if pending_safety_alert_count }}" href="{{ url_for('safety.index') }}">Safety alerts ({{ pending_safety_alert_count }})</a>{% endif %}
+  {% if current_user.role in ['Doctor', 'Manager'] %}<a class="btn primary" href="{{ url_for('pharmacy.create') }}">New prescription</a>{% endif %}
 {% endcall %}
 
-<div class="grid grid-3 mb-3">
-  {{ ui.kpi("Pending", counts.get('Pending', 0), "clock", "warn", "waiting to be dispensed", url_for('pharmacy.index', status='Pending'), count=counts.get('Pending', 0)) }}
-  {{ ui.kpi("Dispensed", counts.get('Dispensed', 0), "check-circle", "good", "handed to patients", url_for('pharmacy.index', status='Dispensed'), count=counts.get('Dispensed', 0)) }}
-  {{ ui.kpi("Cancelled", counts.get('Cancelled', 0), "x-circle", "muted", "voided prescriptions", url_for('pharmacy.index', status='Cancelled'), count=counts.get('Cancelled', 0)) }}
+<div class="filters">
+  <div class="seg">
+    {% for s in ['Pending', 'Dispensed', 'Cancelled'] %}{{ ui.seg(url_for('pharmacy.index', status=s), s ~ " (" ~ counts.get(s, 0) ~ ")", status == s) }}{% endfor %}
+    {{ ui.seg(url_for('pharmacy.index', status='all'), "All", status == 'all') }}
+  </div>
+  <span class="spacer"></span>
+  {{ ui.tools("rx-table", "prescriptions", filter=True) }}
 </div>
 
-<div class="toolbar reveal">
-  <div class="chips">
-    {% for s in ['Pending', 'Dispensed', 'Cancelled', 'all'] %}{{ ui.chip(url_for('pharmacy.index', status=s), s|capitalize if s == 'all' else s, status == s) }}{% endfor %}
+<div class="box">
+  {% if prescriptions %}
+  <div class="table-wrap">
+    <table class="table" id="rx-table" data-sortable>
+      <thead><tr><th data-sort class="num">#</th><th data-sort>Date</th><th data-sort>Patient</th><th>Drugs</th><th data-sort>Doctor</th><th>Warnings</th><th data-sort>Status</th></tr></thead>
+      <tbody>
+        {% for p in prescriptions %}
+        {% set flags = [] %}{% for item in p.items %}{% for alert in item.safety_alerts %}{% set _ = flags.append(alert) %}{% endfor %}{% endfor %}
+        <tr data-href="{{ url_for('pharmacy.detail', prescription_id=p.id) }}">
+          <td class="num"><a href="{{ url_for('pharmacy.detail', prescription_id=p.id) }}">{{ p.id }}</a></td>
+          <td class="nowrap" data-value="{{ p.date }}">{{ p.date|d }}</td>
+          <td>{{ p.patient.name if p.patient else '-' }}<div class="sub">{{ p.patientID }}</div></td>
+          <td>{% for item in p.items %}{{ item.drug.name if item.drug else '?' }}{% if item.quantity %} x{{ item.quantity }}{% endif %}{{ ', ' if not loop.last }}{% else %}<span class="faint">no drugs yet</span>{% endfor %}</td>
+          <td>{{ p.employee.name if p.employee else '-' }}</td>
+          <td>{% if flags %}<span class="{{ 'bad-text' if flags|selectattr('severity', 'equalto', 'Severe')|list else 'warn-text' }}">{{ flags|length }} warning{{ 's' if flags|length != 1 }}</span>{% else %}<span class="faint">-</span>{% endif %}</td>
+          <td>{{ ui.badge(p.status) }}</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
   </div>
-  <span class="grow"></span>
-  {{ ui.table_tools("rx-table", "prescriptions") }}
-</div>
-
-<div class="card card-flush reveal">
-  <div class="card-body">
-    {% if prescriptions %}
-    <div class="table-wrap">
-      <table class="table" id="rx-table" data-enhance>
-        <thead><tr><th data-sort>#</th><th data-sort>Date</th><th data-sort>Patient</th><th>Drugs</th><th data-sort>Prescriber</th><th>Safety</th><th data-sort>Status</th><th></th></tr></thead>
-        <tbody>
-          {% for p in prescriptions %}
-          {% set flags = [] %}{% for item in p.items %}{% for alert in item.safety_alerts %}{% set _ = flags.append(alert) %}{% endfor %}{% endfor %}
-          <tr data-href="{{ url_for('pharmacy.detail', prescription_id=p.id) }}">
-            <td class="mono">#{{ p.id }}</td>
-            <td class="mono" data-value="{{ p.date }}">{{ p.date|d }}</td>
-            <td>{{ ui.person(p.patient.name if p.patient else '—', p.patientID) }}</td>
-            <td>{% for item in p.items %}<span class="tag">{{ item.drug.name if item.drug else '?' }}{% if item.quantity %} × {{ item.quantity }}{% endif %}</span> {% else %}<span class="faint">no items</span>{% endfor %}</td>
-            <td>{{ p.employee.name if p.employee else '—' }}</td>
-            <td>{% if flags %}{{ ui.pill('Severe' if flags|selectattr('severity', 'equalto', 'Severe')|list else 'Moderate', flags|length ~ ' flag' ~ ('s' if flags|length != 1)) }}{% else %}<span class="faint small">clear</span>{% endif %}</td>
-            <td>{{ ui.pill(p.status) }}</td>
-            <td class="actions"><a class="btn btn-ghost btn-xs" href="{{ url_for('pharmacy.detail', prescription_id=p.id) }}">{{ 'Dispense' if p.status == 'Pending' else 'View' }} {{ ui.icon("arrow-right") }}</a></td>
-          </tr>
-          {% endfor %}
-        </tbody>
-      </table>
-    </div>
-    {{ ui.pager(pagination, 'pharmacy.index') }}
-    {% else %}
-      {{ ui.empty("Queue is empty", "No prescriptions with this status.", "pill") }}
-    {% endif %}
-  </div>
+  {{ ui.pager(pagination, 'pharmacy.index') }}
+  {% else %}{{ ui.empty("No prescriptions with this status.") }}{% endif %}
 </div>
 {% endblock %}

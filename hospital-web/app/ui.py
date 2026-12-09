@@ -1,13 +1,7 @@
-"""
-Template helpers: Jinja filters and globals used across the UI.
-
-The colour vocabulary is borrowed from bedside patient monitors — the same
-green / amber / red a nurse already reads at a glance means the same thing
-everywhere status appears (beds, alerts, lab results, invoices, OR status).
-"""
-import hashlib
+"""Jinja filters used by the templates."""
 from datetime import date, datetime, time
 
+# status value -> badge colour
 STATUS_TONES = {
     # beds / rooms / devices
     "free": "good", "reserved": "warn", "occupied": "critical",
@@ -15,15 +9,15 @@ STATUS_TONES = {
     # appointments
     "scheduled": "info", "rescheduled": "violet", "completed": "good", "cancelled": "muted",
     "booked": "info", "waiting": "warn", "in-visit": "cyan", "done": "good",
-    # alerts & severities
+    # alerts and severities
     "unreviewed": "critical", "confirmedbynurse": "warn", "resolved": "good",
     "critical": "critical", "moderate": "warn", "normal": "good",
     "severe": "critical", "minor": "info", "mild": "info",
-    # lab / pharmacy / surgery workflow
+    # lab / pharmacy / surgery
     "requested": "info", "inprogress": "cyan", "pending": "warn", "dispensed": "good",
     # billing
     "unpaid": "critical", "partiallypaid": "warn", "paid": "good",
-    # phase 2 clinical tracking
+    # outcomes and follow-ups
     "improving": "good", "stable": "info", "worsening": "critical",
     "recovered": "good", "improved": "good", "unchanged": "warn",
     "worsened": "critical", "relapsed": "critical", "deceased": "critical", "referredout": "violet",
@@ -40,6 +34,11 @@ STATUS_LABELS = {
     "InProgress": "In progress",
     "InPerson": "In person",
     "ReferredOut": "Referred out",
+    "booked": "Booked",
+    "waiting": "Waiting",
+    "in-visit": "In visit",
+    "done": "Done",
+    "cancelled": "Cancelled",
 }
 
 
@@ -50,7 +49,7 @@ def tone(value):
 
 def status_label(value):
     if value is None or value == "":
-        return "—"
+        return "-"
     return STATUS_LABELS.get(str(value), str(value))
 
 
@@ -63,14 +62,9 @@ def initials(name):
     return (parts[0][0] + parts[-1][0]).upper()
 
 
-def hue(seed):
-    digest = hashlib.md5(str(seed or "").encode("utf-8")).hexdigest()
-    return int(digest[:6], 16) % 360
-
-
 def money(value, decimals=0):
     if value is None:
-        return "—"
+        return "-"
     try:
         return f"{float(value):,.{decimals}f}"
     except (TypeError, ValueError):
@@ -79,15 +73,15 @@ def money(value, decimals=0):
 
 def fmt_date(value, pattern="%d %b %Y"):
     if not value:
-        return "—"
+        return "-"
     if isinstance(value, (date, datetime)):
         return value.strftime(pattern)
     return str(value)
 
 
-def fmt_datetime(value, pattern="%d %b %Y · %H:%M"):
+def fmt_datetime(value, pattern="%d %b %Y %H:%M"):
     if not value:
-        return "—"
+        return "-"
     if isinstance(value, datetime):
         return value.strftime(pattern)
     if isinstance(value, date):
@@ -97,7 +91,7 @@ def fmt_datetime(value, pattern="%d %b %Y · %H:%M"):
 
 def fmt_time(value):
     if not value:
-        return "—"
+        return "-"
     if isinstance(value, (time, datetime)):
         return value.strftime("%H:%M")
     return str(value)[:5]
@@ -105,25 +99,24 @@ def fmt_time(value):
 
 def ago(value):
     if not value:
-        return "—"
+        return "-"
     if isinstance(value, date) and not isinstance(value, datetime):
         value = datetime.combine(value, datetime.min.time())
     seconds = (datetime.now() - value).total_seconds()
     future = seconds < 0
     seconds = abs(seconds)
     if seconds < 60:
-        text = "just now" if not future else "in a moment"
-        return text
+        return "in a moment" if future else "just now"
     for unit, size in (("d", 86400), ("h", 3600), ("m", 60)):
         if seconds >= size:
             amount = int(seconds // size)
             return f"in {amount}{unit}" if future else f"{amount}{unit} ago"
-    return "—"
+    return "-"
 
 
 def number(value, digits=1):
     if value is None:
-        return "—"
+        return "-"
     if isinstance(value, float) and not value.is_integer():
         return f"{value:.{digits}f}"
     try:
@@ -136,7 +129,6 @@ def register(app):
     app.add_template_filter(tone, "tone")
     app.add_template_filter(status_label, "status_label")
     app.add_template_filter(initials, "initials")
-    app.add_template_filter(hue, "hue")
     app.add_template_filter(money, "money")
     app.add_template_filter(fmt_date, "d")
     app.add_template_filter(fmt_datetime, "dt")

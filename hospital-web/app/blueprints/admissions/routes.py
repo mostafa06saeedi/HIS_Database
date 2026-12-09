@@ -1,7 +1,8 @@
-"""Module 2/3 — Admissions, transfers and the live bed board."""
+"""Admissions, transfers, discharges and the bed board."""
 from datetime import date
 
 from flask import flash, redirect, render_template, request, url_for
+from sqlalchemy.orm import joinedload
 
 from app.blueprints.admissions import bp
 from app.blueprints.admissions.forms import AdmissionForm, DischargeForm, TransferForm
@@ -24,7 +25,11 @@ def index():
     department_id = request.args.get("department", type=int)
     term = request.args.get("q", "").strip()
 
-    query = Admission.query
+    query = Admission.query.options(
+        joinedload(Admission.patient),
+        joinedload(Admission.employee),
+        joinedload(Admission.bed).joinedload(Bed.department),
+    )
     if show == "active":
         query = query.filter(Admission.exitdate.is_(None))
     elif show == "discharged":
@@ -63,9 +68,9 @@ def beds():
 @bp.route("/new", methods=["GET", "POST"])
 def create():
     form = AdmissionForm()
-    form.patientID.choices = patient_choices(blank="— select patient —")
+    form.patientID.choices = patient_choices(blank="Select a patient")
     form.bedID.choices = free_bed_choices()
-    form.employeeID.choices = doctor_choices(blank="— unassigned —")
+    form.employeeID.choices = doctor_choices(blank="Not assigned")
     if request.method == "GET":
         form.entrydate.data = date.today()
         if request.args.get("patient"):
@@ -88,7 +93,7 @@ def create():
         except ops.OperationError as exc:
             flash(str(exc), "error")
         else:
-            flash("Patient admitted — bed marked occupied.", "success")
+            flash("Patient admitted.", "success")
             return redirect(url_for("admissions.detail", admission_id=admission.id))
     return render_template("admissions/form.html", form=form)
 
@@ -124,7 +129,7 @@ def discharge(admission_id):
         except ops.OperationError as exc:
             flash(str(exc), "error")
         else:
-            flash("Patient discharged — bed released.", "success")
+            flash("Patient discharged and the bed is free again.", "success")
     else:
         flash_form_errors(form)
     return redirect(url_for("admissions.detail", admission_id=admission_id))

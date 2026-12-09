@@ -3,88 +3,81 @@
 {% block title %}Appointments{% endblock %}
 
 {% block content %}
-{% call ui.page_header("Module 2 · Appointments", "Appointments", "In-person and online bookings. Check in → start visit → complete records the Phase 2 timing columns that drive the wait-time KPI.") %}
-  <a class="btn" href="{{ url_for('appointments.create') }}">{{ ui.icon("calendar-plus") }} Book appointment</a>
+{% call ui.header("Appointments") %}
+  <a class="btn primary" href="{{ url_for('appointments.create') }}">Book appointment</a>
 {% endcall %}
 
-<div class="grid grid-5 mb-3">
-  {{ ui.kpi("Booked today", flow['booked'], "calendar", "info", "not yet arrived", count=flow['booked']) }}
-  {{ ui.kpi("Waiting room", flow['waiting'], "clock", "warn", "checked in, waiting", count=flow['waiting'], alarm=flow['waiting'] > 5) }}
-  {{ ui.kpi("In visit", flow['in-visit'], "stethoscope", "cyan", "with a doctor now", count=flow['in-visit']) }}
-  {{ ui.kpi("Completed", flow['done'], "check-circle", "good", "checked out today", count=flow['done']) }}
-  {{ ui.kpi("Avg wait today", avg_wait if avg_wait is not none else '—', "activity", "violet", "fn_CalculateWaitMinutes", suffix=" min" if avg_wait is not none else "") }}
+<div class="stats">
+  {{ ui.stat("Booked today", flow['booked'], "not arrived yet") }}
+  {{ ui.stat("Waiting", flow['waiting'], "checked in", None, "warn" if flow['waiting'] > 5 else None) }}
+  {{ ui.stat("In visit", flow['in-visit']) }}
+  {{ ui.stat("Completed today", flow['done']) }}
+  {{ ui.stat("Average wait", (avg_wait ~ " min") if avg_wait is not none else "-", "check-in to visit start") }}
 </div>
 
-<form class="toolbar reveal" method="get">
-  <div class="chips">
+<form class="filters" method="get">
+  <div class="seg">
     {% for key, label in scopes.items() %}
       {% set args = request.args.to_dict() %}{% set _ = args.update({"scope": key, "page": 1}) %}
-      {{ ui.chip(url_for('appointments.index', **args), label, scope == key) }}
+      {{ ui.seg(url_for('appointments.index', **args), label, scope == key) }}
     {% endfor %}
   </div>
   <input type="hidden" name="scope" value="{{ scope }}">
-  <div class="search-box">{{ ui.icon("search", "i-sm") }}<input type="search" name="q" value="{{ term }}" placeholder="Patient name or ID…"></div>
-  <select name="status" class="select-inline" onchange="this.form.submit()">
+  <input type="search" name="q" value="{{ term }}" placeholder="Patient name or ID">
+  <select name="status" onchange="this.form.submit()">
     <option value="">Any status</option>
     {% for s in ['Scheduled', 'Rescheduled', 'Completed', 'Cancelled'] %}<option {{ 'selected' if status == s }}>{{ s }}</option>{% endfor %}
   </select>
-  <select name="doctor" class="select-inline" onchange="this.form.submit()">
+  <select name="doctor" onchange="this.form.submit()">
     <option value="">All doctors</option>
     {% for d in doctors %}<option value="{{ d.id }}" {{ 'selected' if doctor_id == d.id }}>{{ d.name }}</option>{% endfor %}
   </select>
-  <select name="department" class="select-inline" onchange="this.form.submit()">
+  <select name="department" onchange="this.form.submit()">
     <option value="">All departments</option>
     {% for d in departments %}<option value="{{ d.id }}" {{ 'selected' if department_id == d.id }}>{{ d.name }}</option>{% endfor %}
   </select>
-  <span class="grow"></span>
-  {{ ui.table_tools("appointments-table", "appointments") }}
+  <span class="spacer"></span>
+  {{ ui.tools("appointments-table", "appointments") }}
 </form>
 
-<div class="card card-flush reveal">
-  <div class="card-body">
-    {% if appointments %}
-    <div class="table-wrap">
-      <table class="table" id="appointments-table" data-enhance>
-        <thead><tr>
-          <th data-sort>When</th><th data-sort>Patient</th><th data-sort>Physician</th><th data-sort>Type</th>
-          <th data-sort>Status</th><th>Flow</th><th data-sort>Wait</th><th class="actions"></th>
-        </tr></thead>
-        <tbody>
-          {% for a in appointments %}
-          <tr>
-            <td class="mono" data-value="{{ a.date }} {{ a.time }}"><b style="color:var(--text)">{{ a.date|d('%d %b') }}</b> · {{ a.time|hm }}<div class="cell-sub">#{{ a.id }}</div></td>
-            <td>{{ ui.person(a.patient.name if a.patient else '—', a.patientID, url_for('patients.detail', national_id=a.patientID) if a.patientID and current_user.can('patients') else None) }}</td>
-            <td>{{ a.employee.name if a.employee else '—' }}<div class="cell-sub">{{ a.department.name if a.department else '' }}</div></td>
-            <td>{% if a.appointment_type == 'Online' %}<span class="tag">{{ ui.icon("monitor", "i-sm") }} Online</span>{% else %}<span class="tag">{{ ui.icon("building", "i-sm") }} In person</span>{% endif %}</td>
-            <td>{{ ui.pill(a.status) }}</td>
-            <td>{{ ui.pill(a.stage) }}</td>
-            <td class="mono" data-value="{{ a.wait_minutes if a.wait_minutes is not none else -1 }}">{% if a.wait_minutes is not none %}{{ a.wait_minutes }} min{% elif a.checkInTime %}<span class="tone-warn">waiting…</span>{% else %}—{% endif %}</td>
-            <td class="actions">
-              <div class="btn-row" style="justify-content:flex-end">
-              {% if a.is_open %}
-                {% if not a.checkInTime %}
-                  {{ ui.action(url_for('appointments.check_in', appointment_id=a.id), "Check in", "user-check", "btn btn-soft btn-xs") }}
-                {% elif not a.serviceStartTime %}
-                  {{ ui.action(url_for('appointments.start_service', appointment_id=a.id), "Start visit", "play", "btn btn-soft good btn-xs") }}
-                {% else %}
-                  {{ ui.action(url_for('appointments.check_out', appointment_id=a.id), "Complete", "check", "btn btn-xs") }}
-                {% endif %}
-                <a class="btn btn-ghost btn-xs" href="{{ url_for('appointments.reschedule', appointment_id=a.id) }}" title="Reschedule">{{ ui.icon("calendar") }}</a>
-                {{ ui.action(url_for('appointments.cancel', appointment_id=a.id), "", "x", "btn btn-ghost btn-xs", confirm="Cancel appointment #" ~ a.id ~ " for " ~ (a.patient.name if a.patient else 'this patient') ~ "?", confirm_label="Cancel appointment", danger=True) }}
-              {% elif a.visit_minutes is not none %}
-                <span class="small faint">visit {{ a.visit_minutes }} min</span>
+<div class="box">
+  {% if appointments %}
+  <div class="table-wrap">
+    <table class="table" id="appointments-table" data-sortable>
+      <thead><tr><th data-sort>Date</th><th data-sort>Patient</th><th data-sort>Doctor</th><th>Type</th><th data-sort>Status</th><th data-sort class="num">Wait</th><th></th></tr></thead>
+      <tbody>
+        {% for a in appointments %}
+        <tr>
+          <td class="nowrap" data-value="{{ a.date }} {{ a.time }}">{{ a.date|d }} {{ a.time|hm }}<div class="sub">#{{ a.id }}</div></td>
+          <td>
+            {% if a.patient and current_user.can('patients') %}<a href="{{ url_for('patients.detail', national_id=a.patientID) }}">{{ a.patient.name }}</a>{% else %}{{ a.patient.name if a.patient else '-' }}{% endif %}
+            <div class="sub">{{ a.patientID }}</div>
+          </td>
+          <td>{{ a.employee.name if a.employee else '-' }}<div class="sub">{{ a.department.name if a.department else '' }}</div></td>
+          <td>{{ 'Online' if a.appointment_type == 'Online' else 'In person' }}</td>
+          <td>{{ ui.badge(a.stage) if a.is_open and a.checkInTime else ui.badge(a.status) }}</td>
+          <td class="num" data-value="{{ a.wait_minutes if a.wait_minutes is not none else -1 }}">{% if a.wait_minutes is not none %}{{ a.wait_minutes }} min{% elif a.checkInTime %}<span class="warn-text">waiting</span>{% else %}-{% endif %}</td>
+          <td class="actions">
+            {% if a.is_open %}
+              {% if not a.checkInTime %}
+                {{ ui.action(url_for('appointments.check_in', appointment_id=a.id), "Check in") }}
+              {% elif not a.serviceStartTime %}
+                {{ ui.action(url_for('appointments.start_service', appointment_id=a.id), "Start visit") }}
+              {% else %}
+                {{ ui.action(url_for('appointments.check_out', appointment_id=a.id), "Complete", "btn sm primary") }}
               {% endif %}
-              </div>
-            </td>
-          </tr>
-          {% endfor %}
-        </tbody>
-      </table>
-    </div>
-    {{ ui.pager(pagination, 'appointments.index') }}
-    {% else %}
-      {{ ui.empty("No appointments here", "Change the filters or book a new appointment.", "calendar") }}
-    {% endif %}
+              <a class="btn sm" href="{{ url_for('appointments.reschedule', appointment_id=a.id) }}">Reschedule</a>
+              {{ ui.action(url_for('appointments.cancel', appointment_id=a.id), "Cancel", "btn sm danger", confirm="Cancel appointment #" ~ a.id ~ "?") }}
+            {% elif a.visit_minutes is not none %}
+              <span class="small faint">visit took {{ a.visit_minutes }} min</span>
+            {% endif %}
+          </td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
   </div>
+  {{ ui.pager(pagination, 'appointments.index') }}
+  {% else %}{{ ui.empty("No appointments match these filters.") }}{% endif %}
 </div>
 {% endblock %}
