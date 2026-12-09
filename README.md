@@ -9,10 +9,10 @@
 ![Python](https://img.shields.io/badge/Python-3.x-3776AB?style=for-the-badge&logo=python&logoColor=white)
 ![Tables](https://img.shields.io/badge/Tables-37-0366d6?style=for-the-badge)
 ![Modules](https://img.shields.io/badge/Modules-9-6f42c1?style=for-the-badge)
-![Web Console](https://img.shields.io/badge/Web%20Console-v2-22d3ee?style=for-the-badge)
+![Web Console](https://img.shields.io/badge/Web%20Console-v3-2b6cb0?style=for-the-badge)
 
 
-*A fully relational, fully operational Hospital Information System — schema, business logic, security, and a live web console with a patient portal.*
+*A fully relational, fully operational Hospital Information System — schema, business logic, security, and a web console with a patient portal.*
 
 ![HIS Ops Console](docs/screenshots/dashboard.jpg)
 
@@ -125,32 +125,32 @@ This is what makes Phase 1 *operational* rather than just a diagram: the busines
 
 ## 🖥️ Web Console
 
-`hospital-web/` is a Flask application on top of the schema: a staff **command center** for every module plus a **patient self-service portal**. It runs against the team's SQL Server — or, with zero setup, against an offline SQLite demo that is built automatically from `sample.sql` + `phase2_sample.sql`.
+`hospital-web/` is a Flask app on top of the schema: pages for every module for the staff, plus a small portal where patients see their own records. It runs against the team's SQL Server, or with no setup at all against a SQLite demo database that is built from `sample.sql` + `phase2_sample.sql` on first start.
 
 | Module | What's there |
 |---|---|
-| **Command Center** | Live KPIs, patient-flow chart, alert center, animated bedside ECG monitors fed by IoT readings, bed board, OR status, today's visits, activity stream |
-| **Patients** | Search & filters, registration, tabbed record: care timeline, vitals, ICD diagnoses + outcomes, allergies, medical record, encounters, drug history, labs, follow-ups, billing |
-| **Appointments** | Conflict-checked booking, reschedule, cancel, check-in → visit → check-out with wait-time tracking |
-| **Admissions & Beds** | Admit / transfer / discharge, interactive bed board, length of stay, 30-day readmission flag |
-| **Lab & Imaging** | Orders, results against reference ranges, automatic critical alerts, review queue |
-| **Pharmacy & Inventory** | e-Prescriptions with interaction & allergy checks, dispensing from stock, drug catalogue, stock movements |
-| **Billing** | Invoices with insurance split, line items, payment ledger, printable invoice |
-| **Staff** | ISA-aware directory, staff profiles, weekly shift roster |
-| **IoT & Smart Alerts** | Devices, live readings with threshold bands, vital-alert queue, global + per-patient thresholds |
-| **Phase 2** | Follow-ups, OR board & utilisation, prescription safety triage, Reports & KPIs with CSV export |
-| **Patient portal** | Own appointments (book / cancel), lab results, prescriptions and bills — the `vw_My*` views on the web |
-| **Security** | Sign-in compatible with `sp_Login` hashes, role-based access per module, CSRF protection, account administration |
+| **Dashboard** | Free beds, inpatients, today's appointments, open alerts, admissions chart, latest vital signs, upcoming surgeries |
+| **Patients** | Search and filters, registration, patient page with history, vitals, ICD diagnoses and outcomes, allergies, medical record, visits, prescriptions, labs, follow-ups, bills |
+| **Appointments** | Booking with conflict check, reschedule, cancel, check-in → visit → check-out with wait times |
+| **Admissions & beds** | Admit / transfer / discharge, bed board, length of stay, 30-day readmission flag |
+| **Lab & imaging** | Requests, results against reference ranges, automatic alerts for out-of-range results |
+| **Pharmacy & inventory** | Prescriptions with interaction and allergy checks, dispensing from stock, drug list, stock movements |
+| **Billing** | Invoices with the insurance split, items, payments, printable invoice |
+| **Staff** | Staff list by subtype, staff pages, weekly shifts |
+| **Devices & alerts** | Devices, readings with alert limits, vital alert queue, global and per-patient thresholds |
+| **Phase 2** | Follow-ups, operating rooms and utilisation, drug safety warnings, reports with CSV export |
+| **Patient portal** | The patient's own appointments (book / cancel), lab results, prescriptions and bills (the `vw_My*` views) |
+| **Security** | Sign-in compatible with `sp_Login` hashes, role-based access per module, CSRF protection, account management |
 
-Dark & light themes, mobile layout, command palette (<kbd>Ctrl</kbd>+<kbd>K</kbd>), notifications, toasts, sortable tables with CSV export — and an end-to-end smoke test (`python smoketest.py`, 239 checks).
+The interface is deliberately plain and light: system fonts, one small CSS and JS file, and Chart.js only on pages that show a chart. List pages load related rows together instead of one query per row, which cut the SQL queries for the 18 main pages from 1731 to 164 on the demo database. Light and dark theme, mobile layout, sortable tables with CSV export, and an end-to-end smoke test (`python smoketest.py`, 237 checks).
 
 | | |
 |---|---|
-| ![Patient record](docs/screenshots/patient-record.jpg) | ![Bed board](docs/screenshots/bed-board.jpg) |
-| ![Operating rooms](docs/screenshots/operating-rooms.jpg) | ![Reports & KPIs](docs/screenshots/reports.jpg) |
-| ![Patient portal](docs/screenshots/patient-portal.jpg) | ![Light theme](docs/screenshots/dashboard-light.jpg) |
+| ![Patient page](docs/screenshots/patient-record.jpg) | ![Bed board](docs/screenshots/bed-board.jpg) |
+| ![Operating rooms](docs/screenshots/operating-rooms.jpg) | ![Reports](docs/screenshots/reports.jpg) |
+| ![Patient portal](docs/screenshots/patient-portal.jpg) | ![Dark theme](docs/screenshots/dashboard-dark.jpg) |
 
-👉 Full feature list, setup and architecture notes: [`hospital-web/README.md`](hospital-web/README.md)
+Setup, accounts and notes on how the app works with the triggers: [`hospital-web/README.md`](hospital-web/README.md)
 
 ---
 
